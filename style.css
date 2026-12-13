@@ -1,0 +1,650 @@
+/* ==========================================================================
+   Visual Timer — OLED Portrait-First Design System
+   Strikt auf 100dvh × 100vw, kein Scrollen, Safe-Area-aware
+   ========================================================================== */
+
+:root {
+  --bg-oled: #050507;
+  --bg-elevated: rgba(18, 17, 22, 0.86);
+  --surface-glass: rgba(255, 248, 236, 0.065);
+  --surface-glass-hover: rgba(255, 248, 236, 0.12);
+  --border-subtle: rgba(255, 236, 205, 0.12);
+  --border-accent: rgba(232, 185, 118, 0.42);
+  --text-primary: #f6efe4;
+  --text-muted: rgba(246, 239, 228, 0.56);
+  --accent-gold: #e6ba78;
+  --accent-amber: #d9893a;
+  --accent-glow: rgba(230, 186, 120, 0.24);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --radius-pill: 999px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background-color: var(--bg-oled);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.app-shell {
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, #110f14 0%, #07070a 52%, #030305 100%);
+}
+
+/* Haupt-Canvas füllt die gesamte Bühne */
+.stage-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+/* ==========================================================================
+   Top HUD (Safe-Area Notch-Abstand)
+   ========================================================================== */
+.hud-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(14px + var(--safe-top)) calc(16px + var(--safe-right)) 8px calc(16px + var(--safe-left));
+  pointer-events: none;
+  transition: opacity 0.55s var(--ease-out);
+}
+
+.hud-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.icon-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  opacity: 0.85;
+  transition: transform 0.18s var(--ease-out), background-color 0.2s ease, opacity 0.25s ease, border-color 0.2s ease;
+}
+
+.icon-btn--subtle {
+  opacity: 0.58;
+  background: rgba(255, 248, 236, 0.045);
+}
+
+.icon-btn--small {
+  width: 36px;
+  height: 36px;
+}
+
+.icon-btn svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
+.icon-btn:active {
+  transform: scale(0.92);
+  background: var(--surface-glass-hover);
+  opacity: 1;
+}
+
+/* Icon-Toggle-Zustände */
+#btnToggleDigital[aria-pressed="true"] .icon-eye-off,
+#btnToggleDigital[aria-pressed="false"] .icon-eye-on {
+  display: none;
+}
+
+#btnToggleAudio[aria-pressed="true"] .icon-sound-on,
+#btnToggleAudio[aria-pressed="false"] .icon-sound-off {
+  display: none;
+}
+
+#btnFullscreen[aria-pressed="true"] .icon-fs-enter,
+#btnFullscreen[aria-pressed="false"] .icon-fs-exit {
+  display: none;
+}
+
+#btnFullscreen.is-unsupported {
+  display: none;
+}
+
+/* Dezenter Wake-Lock Indikator */
+.wake-badge {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-gold);
+  box-shadow: 0 0 8px rgba(230, 186, 120, 0.75);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+
+.wake-badge.is-active {
+  opacity: 0.72;
+  transform: scale(1);
+}
+
+/* ==========================================================================
+   Digitale Restzeitanzeige
+   ========================================================================== */
+.digital-wrap {
+  position: absolute;
+  top: calc(64px + var(--safe-top));
+  left: 0;
+  right: 0;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  transition: opacity 0.45s var(--ease-out), transform 0.45s var(--ease-out);
+}
+
+.digital-wrap.is-hidden {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+.digital-wrap.is-hidden .digital-readout {
+  pointer-events: none;
+}
+
+.digital-readout {
+  pointer-events: auto;
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: rgba(246, 239, 228, 0.9);
+  font-family: var(--font-sans);
+  font-size: clamp(2.15rem, 8.5vw, 3.1rem);
+  font-weight: 300;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  padding: 6px 18px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.75);
+  transition: color 0.3s ease, transform 0.2s var(--ease-out), background-color 0.2s ease;
+}
+
+.digital-readout:active {
+  transform: scale(0.96);
+  background: rgba(255, 248, 236, 0.06);
+}
+
+.status-label {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  transition: opacity 0.4s ease;
+}
+
+/* Im laufenden Betrieb dezenter für maximale Immersion */
+.app-shell[data-state="running"].is-dimmed .hud-top {
+  opacity: 0.42;
+}
+
+.app-shell[data-state="running"].is-dimmed .digital-readout {
+  color: rgba(246, 239, 228, 0.62);
+}
+
+.app-shell[data-state="running"] .status-label {
+  opacity: 0;
+}
+
+.app-shell[data-state="finished"] .digital-readout {
+  color: var(--accent-gold);
+}
+
+.app-shell[data-state="finished"] .status-label {
+  color: var(--accent-gold);
+  opacity: 0.9;
+}
+
+/* ==========================================================================
+   Bottom Controls & Mode Switcher
+   ========================================================================== */
+.hud-bottom {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 12px calc(20px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(20px + var(--safe-left));
+  background: linear-gradient(to top, rgba(5, 5, 7, 0.88) 0%, rgba(5, 5, 7, 0.48) 65%, transparent 100%);
+  pointer-events: none;
+}
+
+.action-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 340px;
+  pointer-events: auto;
+}
+
+.action-btn {
+  flex: 1;
+  height: 48px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  padding: 0 18px;
+  transition: transform 0.18s var(--ease-out), background-color 0.22s ease, border-color 0.22s ease, box-shadow 0.25s ease;
+}
+
+.action-btn svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.action-btn:active {
+  transform: scale(0.95);
+}
+
+.action-btn--primary {
+  background: rgba(255, 248, 236, 0.1);
+}
+
+.action-btn--accent {
+  border-color: var(--border-accent);
+  background: linear-gradient(135deg, rgba(230, 186, 120, 0.2), rgba(217, 137, 58, 0.12));
+  color: #fae5c3;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 240, 210, 0.16);
+}
+
+.app-shell[data-state="finished"] .action-btn--accent {
+  border-color: rgba(230, 186, 120, 0.72);
+  background: linear-gradient(135deg, rgba(230, 186, 120, 0.32), rgba(217, 137, 58, 0.22));
+  box-shadow: 0 0 24px rgba(230, 186, 120, 0.28);
+}
+
+/* Play / Pause Icon Swap */
+.app-shell[data-state="running"] .icon-play {
+  display: none;
+}
+
+.app-shell:not([data-state="running"]) .icon-pause {
+  display: none;
+}
+
+/* Mode Action Icon Swap (Flip vs Relight) */
+.app-shell[data-mode="hourglass"] .icon-relight,
+.app-shell[data-mode="candle"] .icon-flip {
+  display: none;
+}
+
+/* Segmented Mode Switcher */
+.mode-switcher {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 244px;
+  height: 44px;
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 248, 236, 0.055);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  pointer-events: auto;
+}
+
+.mode-pill {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: calc(50% - 4px);
+  height: calc(100% - 8px);
+  border-radius: var(--radius-pill);
+  background: rgba(230, 186, 120, 0.18);
+  border: 1px solid rgba(230, 186, 120, 0.32);
+  transition: transform 0.34s var(--ease-out);
+  pointer-events: none;
+}
+
+.app-shell[data-mode="candle"] .mode-pill {
+  transform: translateX(100%);
+}
+
+.mode-tab {
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  border-radius: var(--radius-pill);
+  transition: color 0.25s ease;
+}
+
+.mode-tab svg {
+  width: 16px;
+  height: 16px;
+}
+
+.mode-tab.is-active {
+  color: #fae5c3;
+}
+
+/* ==========================================================================
+   Zeit-Einstellungs-Bottom-Sheet
+   ========================================================================== */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: rgba(2, 2, 4, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.26s ease;
+}
+
+.sheet-backdrop[hidden] {
+  display: none;
+}
+
+.sheet-backdrop.is-open {
+  opacity: 1;
+}
+
+.picker-sheet {
+  width: 100%;
+  max-width: 440px;
+  background: linear-gradient(180deg, #16141b 0%, #0d0c11 100%);
+  border-top: 1px solid rgba(255, 236, 205, 0.15);
+  border-radius: 26px 26px 0 0;
+  padding: 10px 22px calc(22px + var(--safe-bottom));
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.65);
+  transform: translateY(36px);
+  transition: transform 0.32s var(--ease-out);
+  touch-action: pan-y;
+}
+
+.sheet-backdrop.is-open .picker-sheet {
+  transform: translateY(0);
+}
+
+.sheet-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 240, 220, 0.22);
+  margin: 2px auto 14px;
+}
+
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.sheet-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+}
+
+/* Schnellauswahl-Grid */
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.preset-chip {
+  height: 42px;
+  border-radius: 13px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 248, 236, 0.045);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.14s ease, color 0.18s ease;
+}
+
+.preset-chip:active {
+  transform: scale(0.95);
+}
+
+.preset-chip.is-selected {
+  border-color: var(--border-accent);
+  background: rgba(230, 186, 120, 0.2);
+  color: #fae5c3;
+}
+
+/* Präzisions-Zeitwahl (Scroll-Drum + Stepper + Direkteingabe) */
+.custom-time-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 14px 12px;
+  border-radius: 18px;
+  background: rgba(255, 248, 236, 0.035);
+  border: 1px solid rgba(255, 236, 205, 0.08);
+}
+
+.wheel-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.wheel-label {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+
+.stepper-wheel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.wheel-step {
+  width: 78px;
+  height: 30px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 236, 205, 0.1);
+  background: rgba(255, 248, 236, 0.05);
+  color: var(--text-primary);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.wheel-step:active {
+  transform: scale(0.94);
+  background: rgba(230, 186, 120, 0.18);
+}
+
+.wheel-drum {
+  width: 88px;
+  height: 58px;
+  border-radius: 14px;
+  background: rgba(5, 5, 7, 0.72);
+  border: 1px solid rgba(230, 186, 120, 0.24);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: ns-resize;
+}
+
+.wheel-input {
+  width: 100%;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: 2rem;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.wheel-input::-webkit-inner-spin-button,
+.wheel-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.wheel-colon {
+  font-size: 2rem;
+  font-weight: 300;
+  color: var(--text-muted);
+  margin-top: 22px;
+}
+
+.wheel-hint {
+  margin: 10px 0 18px;
+  text-align: center;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.sheet-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 10px;
+}
+
+.sheet-btn {
+  height: 48px;
+  border-radius: 14px;
+  font-family: var(--font-sans);
+  font-size: 0.94rem;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 0.15s var(--ease-out), opacity 0.2s ease, background-color 0.2s ease;
+}
+
+.sheet-btn:active {
+  transform: scale(0.96);
+}
+
+.sheet-btn--secondary {
+  background: rgba(255, 248, 236, 0.08);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.sheet-btn--primary {
+  background: linear-gradient(135deg, #e5b774 0%, #cc7e31 100%);
+  color: #120d08;
+  font-weight: 600;
+  box-shadow: 0 6px 22px rgba(217, 137, 58, 0.3);
+}
+
+/* Kleine Smartphones mit niedriger Höhe */
+@media (max-height: 670px) {
+  .digital-wrap {
+    top: calc(56px + var(--safe-top));
+  }
+  .digital-readout {
+    font-size: 2rem;
+  }
+  .hud-bottom {
+    gap: 10px;
+    padding-bottom: calc(12px + var(--safe-bottom));
+  }
+  .action-btn {
+    height: 44px;
+  }
+}

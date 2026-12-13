@@ -1,0 +1,11 @@
+# Betriebssystem & Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Logs & temporäre Dateien
+*.log
+npm-debug.log*

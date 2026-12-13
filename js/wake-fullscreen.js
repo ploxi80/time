@@ -1,0 +1,145 @@
+/**
+ * Kapselt Screen Wake Lock API (inkl. automatischer Reaktivierung bei visibilitychange)
+ * sowie Fullscreen-Steuerung mit Browser-Fallbacks.
+ */
+
+export class WakeLockController {
+  /**
+   * @param {(active: boolean) => void} [onStatusChange]
+   */
+  constructor(onStatusChange = () => {}) {
+    this.onStatusChange = onStatusChange;
+    this._sentinel = null;
+    this._wantActive = false;
+    this._supported = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+
+    this._handleVisibilityChange = this._handleVisibilityChange.bind(this);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this._handleVisibilityChange);
+    }
+  }
+
+  /**
+   * Aktiviert oder deaktiviert den gewünschten Wake-Lock-Zustand.
+   * @param {boolean} active
+   */
+  async setActive(active) {
+    this._wantActive = Boolean(active);
+    if (!this._supported) return;
+
+    if (this._wantActive) {
+      await this._acquire();
+    } else {
+      await this._release();
+    }
+  }
+
+  async _acquire() {
+    if (!this._supported || !this._wantActive) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    if (this._sentinel && !this._sentinel.released) return;
+
+    try {
+      const sentinel = await navigator.wakeLock.request('screen');
+      this._sentinel = sentinel;
+      this.onStatusChange(true);
+
+      sentinel.addEventListener('release', () => {
+        if (this._sentinel === sentinel) {
+          this._sentinel = null;
+          this.onStatusChange(false);
+        }
+      });
+    } catch {
+      // Kann bei niedrigem Akkustand oder Browser-Richtlinie abgelehnt werden
+      this.onStatusChange(false);
+    }
+  }
+
+  async _release() {
+    if (!this._sentinel) {
+      this.onStatusChange(false);
+      return;
+    }
+    try {
+      const sentinel = this._sentinel;
+      this._sentinel = null;
+      await sentinel.release();
+    } catch {
+      // Ignorieren, falls bereits freigegeben
+    }
+    this.onStatusChange(false);
+  }
+
+  _handleVisibilityChange() {
+    if (document.visibilityState === 'visible' && this._wantActive) {
+      this._acquire();
+    }
+  }
+
+  destroy() {
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this._handleVisibilityChange);
+    }
+    this._release();
+  }
+}
+
+export class FullscreenController {
+  /**
+   * @param {HTMLButtonElement} buttonEl
+   */
+  constructor(buttonEl) {
+    this.buttonEl = buttonEl;
+    const root = document.documentElement;
+    this._supported = Boolean(
+      (document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+      (typeof root.requestFullscreen === 'function' || typeof root.webkitRequestFullscreen === 'function')
+    );
+
+    if (!this._supported) {
+      this.buttonEl.classList.add('is-unsupported');
+      return;
+    }
+
+    this._syncButton = this._syncButton.bind(this);
+    this._toggle = this._toggle.bind(this);
+
+    this.buttonEl.addEventListener('click', this._toggle);
+    document.addEventListener('fullscreenchange', this._syncButton);
+    document.addEventListener('webkitfullscreenchange', this._syncButton);
+    this._syncButton();
+  }
+
+  isFullscreen() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  async _toggle() {
+    try {
+      if (this.isFullscreen()) {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if (document.webkitExitFullscreen) {
+          document.webkitExitFullscreen();
+        }
+      } else {
+        const root = document.documentElement;
+        if (root.requestFullscreen) {
+          await root.requestFullscreen({ navigationUI: 'hide' });
+        } else if (root.webkitRequestFullscreen) {
+          root.webkitRequestFullscreen();
+        }
+      }
+    } catch {
+      // Fallback: Browser blockierte Fullscreen
+    }
+    this._syncButton();
+  }
+
+  _syncButton() {
+    const active = this.isFullscreen();
+    this.buttonEl.setAttribute('aria-pressed', String(active));
+    this.buttonEl.setAttribute('aria-label', active ? 'Vollbild beenden' : 'Vollbild aktivieren');
+  }
+}
