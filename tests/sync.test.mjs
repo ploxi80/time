@@ -78,7 +78,7 @@ test('HourglassPhysics: 10-Sekunden-Lauf synchronisiert exakt bei 00:00 mit voll
 
   while (elapsedMs < durationMs) {
     elapsedMs = Math.min(durationMs, elapsedMs + dtSec * 1000);
-    hg.step(dtSec, elapsedMs, durationMs, elapsedMs < durationMs, false);
+    hg.step(dtSec, elapsedMs, durationMs, elapsedMs < durationMs);
 
     if (midUpperRatio === null && elapsedMs >= durationMs * 0.5) {
       midUpperRatio = hg.upperCount / initialTotal;
@@ -96,10 +96,10 @@ test('HourglassPhysics: 10-Sekunden-Lauf synchronisiert exakt bei 00:00 mit voll
   assert.equal(hg.falling.length, 0, 'Bei 00:00 dürfen keine Körner mehr schweben');
   assert.equal(hg.lowerCount, initialTotal, 'Kornerhaltung: Alle Körner müssen unten angekommen sein');
 
-  // 180°-Umdrehen testen: Sand landet vollständig in der neuen oberen Kammer
-  hg.applyFlipGravity();
-  assert.equal(hg.upperCount, initialTotal, 'Nach Umdrehen müssen alle Körner wieder oben sein');
-  assert.equal(hg.lowerCount, 0, 'Nach Umdrehen muss die untere Kammer leer sein');
+  // Neustart-Reset testen: Sanduhr ist sofort wieder voll gefüllt wie am Anfang
+  hg.resetFull();
+  assert.equal(hg.upperCount, initialTotal, 'Nach Neustart müssen alle Körner wieder oben sein');
+  assert.equal(hg.lowerCount, 0, 'Nach Neustart muss die untere Kammer leer sein');
 });
 
 test('HourglassPhysics: 10-Minuten-Lauf (600s) endet genauso präzise bei 00:00 inkl. Tab-Wechsel-Sprung', () => {
@@ -115,7 +115,7 @@ test('HourglassPhysics: 10-Minuten-Lauf (600s) endet genauso präzise bei 00:00 
     } else {
       elapsedMs = Math.min(durationMs, elapsedMs + 50);
     }
-    hg.step(0.05, elapsedMs, durationMs, elapsedMs < durationMs, false);
+    hg.step(0.05, elapsedMs, durationMs, elapsedMs < durationMs);
   }
 
   assert.equal(hg.upperCount, 0);
@@ -201,6 +201,10 @@ test('PWA-Konfiguration: Manifest, Service Worker, Datenschutzerklärung & echte
   assert.equal(fs.existsSync(manifestPath), true, 'manifest.webmanifest fehlt');
   assert.equal(fs.existsSync(path.join(ROOT, 'sw.js')), true, 'sw.js fehlt');
   assert.equal(fs.existsSync(path.join(ROOT, 'datenschutz.html')), true, 'datenschutz.html fehlt');
+
+  const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const privacyMatches = indexHtml.match(/href="\.\/datenschutz\.html"/g) || [];
+  assert.ok(privacyMatches.length >= 3, 'Datenschutzerklärung muss auf Splashscreen, Haupt-HUD und Einstellungs-Sheet verlinkt sein');
 
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   assert.equal(manifest.start_url, './');

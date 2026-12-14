@@ -29,6 +29,7 @@ class VisualTimerApp {
     this.playPauseLabel = document.getElementById('playPauseLabel');
     this.btnModeAction = document.getElementById('btnModeAction');
     this.modeActionLabel = document.getElementById('modeActionLabel');
+    this.modeSwitcher = document.getElementById('modeSwitcher');
     this.modeTabs = Array.from(document.querySelectorAll('.mode-tab'));
 
     // Zeitwähler-Sheet
@@ -155,7 +156,7 @@ class VisualTimerApp {
     let tracking = false;
 
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (!e.isPrimary) return;
+      if (!e.isPrimary || this.timer.state === 'running') return;
       tracking = true;
       startX = e.clientX;
       startY = e.clientY;
@@ -164,6 +165,7 @@ class VisualTimerApp {
     this.canvas.addEventListener('pointerup', (e) => {
       if (!tracking || !e.isPrimary) return;
       tracking = false;
+      if (this.timer.state === 'running') return;
       const dx = e.clientX - startX;
       const dy = e.clientY - startY;
       if (Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.35) {
@@ -342,21 +344,16 @@ class VisualTimerApp {
 
   /**
    * Kontextabhängige Primäraktion:
-   * - Sanduhr: 180°-Umdrehen mit Schwerkraft-Umverteilung & automatischem Neustart
-   * - Kerze: Kerze neu entzünden & automatischem Neustart
+   * - Sanduhr: Direkt wieder voll gefüllt wie am Anfang & automatischer Neustart
+   * - Kerze: Kerze neu entzünden & automatischer Neustart
    */
   _handleModeAction() {
     this.audio.unlock();
     this._requestTiltPermissionIfNeeded();
 
     if (this.mode === 'hourglass') {
-      if (this.hourglass.flipActive) return;
-      this.timer.pause();
-      this.audio.setAmbient('hourglass', false);
-      this.audio.playFlip();
-      this.hourglass.triggerFlip(() => {
-        this.timer.restart();
-      });
+      this.hourglass.reset();
+      this.timer.restart();
     } else {
       this.audio.playLightCandle();
       this.candle.reset();
@@ -365,6 +362,7 @@ class VisualTimerApp {
   }
 
   _setMode(nextMode) {
+    if (this.timer.state === 'running') return;
     if (nextMode !== 'hourglass' && nextMode !== 'candle') return;
     if (this.mode === nextMode) return;
 
@@ -385,8 +383,7 @@ class VisualTimerApp {
           0.016,
           this.timer.getElapsedMs(),
           this.timer.durationMs,
-          true,
-          false
+          true
         );
       }
     } else {
@@ -408,8 +405,8 @@ class VisualTimerApp {
     }
 
     if (this.mode === 'hourglass') {
-      this.modeActionLabel.textContent = 'Umdrehen';
-      this.btnModeAction.setAttribute('aria-label', 'Sanduhr umdrehen und neu starten');
+      this.modeActionLabel.textContent = 'Neustart';
+      this.btnModeAction.setAttribute('aria-label', 'Sanduhr neu starten');
     } else {
       this.modeActionLabel.textContent = 'Neu entzünden';
       this.btnModeAction.setAttribute('aria-label', 'Kerze neu entzünden und neu starten');
@@ -419,6 +416,15 @@ class VisualTimerApp {
   _handleTimerStateChange(state) {
     this.shell.dataset.state = state;
     this._clearFinishWakeTimeout();
+
+    // Modus-Umschalter während des Laufens sperren
+    const lockModes = state === 'running';
+    if (this.modeSwitcher) {
+      this.modeSwitcher.setAttribute('aria-disabled', String(lockModes));
+    }
+    for (const tab of this.modeTabs) {
+      tab.disabled = lockModes;
+    }
 
     if (state === 'running') {
       this.playPauseLabel.textContent = 'Pause';

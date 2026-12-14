@@ -1,6 +1,6 @@
 /**
  * Rein prozedurale Web-Audio-Engine ohne externe Audiodateien.
- * Generiert sanftes Sand-Rieseln, warmes Kerzen-Knistern, Umdrehen-Kaskade,
+ * Generiert sanftes Sand-Rieseln, warmes Kerzen-Knistern,
  * eine tibetische Klangschale sowie ein sanftes Auspusten bei 00:00.
  */
 export class AudioEngine {
@@ -86,54 +86,6 @@ export class AudioEngine {
     } else {
       this._stopCrackleLoop();
     }
-  }
-
-  /** Kurze, physische Sand-Kaskade beim Umdrehen der Sanduhr. */
-  playFlip() {
-    this.unlock();
-    if (!this.ctx || this._muted) return;
-
-    const now = this.ctx.currentTime;
-
-    // 1. Weiches Sand-Rauschen über 0.65s
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    src.loop = true;
-
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1600, now);
-    bp.frequency.exponentialRampToValueAtTime(3400, now + 0.28);
-    bp.frequency.exponentialRampToValueAtTime(1800, now + 0.65);
-    bp.Q.value = 1.4;
-
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.095, now + 0.16);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.7);
-
-    src.connect(bp);
-    bp.connect(gain);
-    gain.connect(this.masterGain);
-
-    src.start(now);
-    src.stop(now + 0.72);
-
-    // 2. Sanfter hölzerner Einrast-Impuls am Ende der Drehung
-    const osc = this.ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(155, now + 0.56);
-    osc.frequency.exponentialRampToValueAtTime(72, now + 0.68);
-
-    const tapGain = this.ctx.createGain();
-    tapGain.gain.setValueAtTime(0.0001, now + 0.55);
-    tapGain.gain.linearRampToValueAtTime(0.08, now + 0.57);
-    tapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.71);
-
-    osc.connect(tapGain);
-    tapGain.connect(this.masterGain);
-    osc.start(now + 0.55);
-    osc.stop(now + 0.72);
   }
 
   /** Zartes Entzünden-Geräusch beim Neustart der Kerze. */

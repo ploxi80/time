@@ -87,19 +87,19 @@
           <span id="playPauseLabel">Starten</span>
         </button>
 
-        <button type="button" id="btnModeAction" class="action-btn action-btn--accent" aria-label="Sanduhr umdrehen">
-          <svg class="icon-flip" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4.5 11.5A7.5 7.5 0 0 1 17.6 6.8L19.5 8.5M19.5 4v4.5H15M19.5 12.5A7.5 7.5 0 0 1 6.4 17.2L4.5 15.5M4.5 20v-4.5H9" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+        <button type="button" id="btnModeAction" class="action-btn action-btn--accent" aria-label="Sanduhr neu starten">
+          <svg class="icon-reset" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12a7 7 0 1 1 2.05 4.95M5 7v5h5" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <svg class="icon-relight" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 3.2c.6 2.8 4.4 5.4 4.4 9.5a4.4 4.4 0 1 1-8.8 0c0-2.5 1.3-4.6 2.6-6.2.2 1.3 1 2 1.8 2.2-.3-1.9-.3-3.6 0-5.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
           </svg>
-          <span id="modeActionLabel">Umdrehen</span>
+          <span id="modeActionLabel">Neustart</span>
         </button>
       </div>
 
-      <!-- Modus-Umschalter (auch per Swipe auf Canvas) -->
-      <nav class="mode-switcher" role="tablist" aria-label="Timer-Modus">
+      <!-- Modus-Umschalter (während des Laufens gesperrt) -->
+      <nav class="mode-switcher" id="modeSwitcher" role="tablist" aria-label="Timer-Modus">
         <span class="mode-pill" id="modePill" aria-hidden="true"></span>
         <button type="button" class="mode-tab is-active" role="tab" aria-selected="true" data-mode="hourglass">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -115,6 +115,8 @@
           <span>Kerze</span>
         </button>
       </nav>
+
+      <a href="./datenschutz.html" class="privacy-link hud-privacy-link">Datenschutzerklärung</a>
     </footer>
 
     <!-- Zeit-Einstellungs-Sheet -->

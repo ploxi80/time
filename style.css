@@ -259,9 +259,9 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: 12px calc(20px + var(--safe-right)) calc(18px + var(--safe-bottom)) calc(20px + var(--safe-left));
-  background: linear-gradient(to top, rgba(5, 5, 7, 0.88) 0%, rgba(5, 5, 7, 0.48) 65%, transparent 100%);
+  gap: 10px;
+  padding: 12px calc(20px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(20px + var(--safe-left));
+  background: linear-gradient(to top, rgba(5, 5, 7, 0.9) 0%, rgba(5, 5, 7, 0.5) 68%, transparent 100%);
   pointer-events: none;
 }
 
@@ -333,9 +333,9 @@ body {
   display: none;
 }
 
-/* Mode Action Icon Swap (Flip vs Relight) */
+/* Mode Action Icon Swap (Reset vs Relight) */
 .app-shell[data-mode="hourglass"] .icon-relight,
-.app-shell[data-mode="candle"] .icon-flip {
+.app-shell[data-mode="candle"] .icon-reset {
   display: none;
 }
 
@@ -353,6 +353,24 @@ body {
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   pointer-events: auto;
+  transition: opacity 0.3s ease;
+}
+
+/* Modus-Wechsel während laufendem Timer gesperrt */
+.app-shell[data-state="running"] .mode-switcher {
+  opacity: 0.34;
+  pointer-events: none;
+}
+
+.hud-privacy-link {
+  pointer-events: auto;
+  font-size: 0.72rem;
+  opacity: 0.62;
+  padding: 2px 10px;
+}
+
+.app-shell[data-state="running"].is-dimmed .hud-privacy-link {
+  opacity: 0.28;
 }
 
 .mode-pill {

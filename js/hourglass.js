@@ -1,6 +1,6 @@
 /**
- * Modus 1: Ultra-detailreiche Sanduhr mit 2D-Granulat-Physik (Zellulärer Automat + Fallstrahl),
- * mathematisch exakter Zeitsynchronisation und 180°-Umdrehen-Animation.
+ * Modus 1: Ultra-detailreiche Sanduhr mit 2D-Granulat-Physik (Zellulärer Automat + Fallstrahl)
+ * und mathematisch exakter Zeitsynchronisation.
  */
 
 const GRID_W = 144;
@@ -89,7 +89,6 @@ export class HourglassPhysics {
     this.lowerCount = 0;
     this.lowerApexY = GRID_H - 2;
     this.frameCounter = 0;
-    this.postFlipSettleSteps = 0;
 
     this._buildMask();
     this.resetFull();
@@ -129,7 +128,6 @@ export class HourglassPhysics {
     this.upperCount = 0;
     this.lowerCount = 0;
     this.lowerApexY = this.h - 5;
-    this.postFlipSettleSteps = 0;
 
     // Obere Füllgrenze (~70% der oberen Kammerhöhe für edle Proportion)
     const fillTopY = Math.floor(this.midY * 0.30);
@@ -153,62 +151,6 @@ export class HourglassPhysics {
   }
 
   /**
-   * Spiegelt den Sand beim 180°-Umdrehen und startet eine lebendige Schwerkraft-Kaskade
-   * in der neuen oberen Kammer, sodass der volle Countdown neu starten kann.
-   */
-  applyFlipGravity() {
-    const oldGrid = new Uint8Array(this.grid);
-    this.grid.fill(0);
-    this.falling.length = 0;
-    this.sparks.length = 0;
-
-    // 1. Vorhandene Körner der unteren Kammer landen durch die 180°-Drehung
-    //    oben an der Decke der neuen oberen Kammer!
-    let placedUpper = 0;
-    const overflowColors = [];
-
-    for (let y = this.midY; y < this.h; y++) {
-      for (let x = this.leftBound[y]; x <= this.rightBound[y]; x++) {
-        const c = oldGrid[y * this.w + x];
-        if (!c) continue;
-        const ny = this.h - 1 - y;
-        const nx = this.w - 1 - x;
-        if (ny < this.midY && this.mask[ny * this.w + nx] && !this.grid[ny * this.w + nx]) {
-          this.grid[ny * this.w + nx] = c;
-          placedUpper++;
-        } else {
-          overflowColors.push(c);
-        }
-      }
-    }
-
-    // 2. Falls mitten im Lauf umgedreht wurde: verbleibende Körner so oben einreihen,
-    //    dass der neu gestartete Timer exakt mit voller Ladung (totalGrains) startet.
-    const needed = this.totalGrains - placedUpper;
-    if (needed > 0) {
-      let added = 0;
-      for (let y = 5; y < this.midY && added < needed; y++) {
-        const x0 = this.leftBound[y];
-        const x1 = this.rightBound[y];
-        for (let x = x0; x <= x1 && added < needed; x++) {
-          const idx = y * this.w + x;
-          if (this.mask[idx] && this.grid[idx] === 0) {
-            this.grid[idx] = overflowColors.length > 0 ? overflowColors.pop() : this._pickGrainColor();
-            added++;
-            placedUpper++;
-          }
-        }
-      }
-    }
-
-    this.upperCount = placedUpper;
-    this.lowerCount = 0;
-    this.lowerApexY = this.h - 5;
-    // Kräftige Fall-Kaskade in der oberen Kammer, bis sich der Sand am Hals gesammelt hat
-    this.postFlipSettleSteps = 75;
-  }
-
-  /**
    * Berechnet die erwartete Fallzeit eines Korns vom Hals bis zur aktuellen Kegelspitze (ms).
    */
   getTransitTimeMs() {
@@ -222,25 +164,10 @@ export class HourglassPhysics {
    * @param {number} elapsedMs Bisher vergangene Timer-Zeit in ms
    * @param {number} durationMs Gesamte Timer-Dauer in ms
    * @param {boolean} isRunning Ob der Timer aktiv läuft
-   * @param {boolean} isFlipping Ob gerade die 180°-Animation läuft
    */
-  step(dtSec, elapsedMs, durationMs, isRunning, isFlipping = false) {
+  step(dtSec, elapsedMs, durationMs, isRunning) {
     this.frameCounter++;
     const dt = Math.min(0.05, Math.max(0.001, dtSec));
-
-    // Während des Spins pausieren wir das Durchrieseln durch den Hals
-    if (isFlipping) {
-      return;
-    }
-
-    // Nach dem Umdrehen fällt der Sand in der oberen Kammer rasch nach unten zum Hals
-    if (this.postFlipSettleSteps > 0) {
-      const passes = Math.min(4, this.postFlipSettleSteps);
-      for (let i = 0; i < passes; i++) {
-        this._settleUpperChamber(true);
-      }
-      this.postFlipSettleSteps -= passes;
-    }
 
     const finished = elapsedMs >= durationMs;
 
@@ -656,7 +583,6 @@ export class HourglassPhysics {
  * Hochdetail-Canvas-Renderer für die Sanduhr:
  * - Vorgerenderte Retina-Layer für gedrechseltes Walnussholz, Messing & Glas-Reflexionen
  * - 60-FPS-Granulat-Darstellung mit 3D-Zylinderschattierung & Lichtbrechung
- * - Geschmeidige 180°-Umdrehen-Physik-Animation
  */
 export class HourglassScene {
   constructor() {
@@ -676,12 +602,6 @@ export class HourglassScene {
       frameH: 0,
       capH: 0,
     };
-
-    // Flip-Animation State
-    this.flipActive = false;
-    this.flipElapsed = 0;
-    this.flipDuration = 0.78; // Sekunden
-    this._onFlipComplete = null;
 
     // Offscreen-Canvas für blitzschnelle Sand-Pixel-Ausgabe
     this._sandCanvas = null;
@@ -744,22 +664,7 @@ export class HourglassScene {
   }
 
   reset() {
-    this.flipActive = false;
-    this.flipElapsed = 0;
-    this._onFlipComplete = null;
     this.physics.resetFull();
-  }
-
-  /**
-   * Startet die 180°-Umdrehen-Animation. Nach Abschluss der Drehung fällt der Sand
-   * in die neue obere Kammer und `onReadyToRestart()` startet den Timer neu.
-   * @param {() => void} onReadyToRestart
-   */
-  triggerFlip(onReadyToRestart) {
-    if (this.flipActive) return;
-    this.flipActive = true;
-    this.flipElapsed = 0;
-    this._onFlipComplete = onReadyToRestart;
   }
 
   /**
@@ -767,27 +672,11 @@ export class HourglassScene {
    * @param {{ elapsedMs: number, durationMs: number, isRunning: boolean }} timerState
    */
   update(dtSec, timerState) {
-    if (this.flipActive) {
-      this.flipElapsed += dtSec;
-      if (this.flipElapsed >= this.flipDuration) {
-        this.flipActive = false;
-        this.flipElapsed = 0;
-        this.physics.applyFlipGravity();
-        if (typeof this._onFlipComplete === 'function') {
-          const cb = this._onFlipComplete;
-          this._onFlipComplete = null;
-          cb();
-        }
-      }
-      return;
-    }
-
     this.physics.step(
       dtSec,
       timerState.elapsedMs,
       timerState.durationMs,
-      timerState.isRunning,
-      false
+      timerState.isRunning
     );
   }
 
@@ -799,7 +688,7 @@ export class HourglassScene {
     const { cx, cy, glassW, glassH } = this.layout;
     if (!this._backLayer || !this._frontGlassLayer) return;
 
-    // 1. Subtiler warmer OLED-Hintergrund-Lichtschein (stationär)
+    // 1. Subtiler warmer OLED-Hintergrund-Lichtschein
     const halo = ctx.createRadialGradient(cx, cy, glassW * 0.1, cx, cy, glassH * 0.78);
     halo.addColorStop(0, 'rgba(218, 165, 92, 0.085)');
     halo.addColorStop(0.55, 'rgba(130, 86, 40, 0.03)');
@@ -807,15 +696,13 @@ export class HourglassScene {
     ctx.fillStyle = halo;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // 2. Weicher Bodenschatten unter der Sanduhr (verblasst leicht beim Drehen in der Luft)
-    const flipRatio = this.flipActive ? Math.min(1, this.flipElapsed / this.flipDuration) : 0;
-    const liftFactor = this.flipActive ? Math.sin(flipRatio * Math.PI) : 0;
+    // 2. Weicher Bodenschatten unter der Sanduhr
     const shadowY = cy + this.layout.frameH * 0.5 + 14;
-    const shadowRx = this.layout.frameW * (0.56 - liftFactor * 0.14);
-    const shadowRy = 14 - liftFactor * 4;
+    const shadowRx = this.layout.frameW * 0.56;
+    const shadowRy = 14;
     const shadowGrad = ctx.createRadialGradient(cx, shadowY, 4, cx, shadowY, shadowRx);
-    shadowGrad.addColorStop(0, `rgba(0, 0, 0, ${0.72 - liftFactor * 0.35})`);
-    shadowGrad.addColorStop(0.6, `rgba(0, 0, 0, ${0.32 - liftFactor * 0.16})`);
+    shadowGrad.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
+    shadowGrad.addColorStop(0.6, 'rgba(0, 0, 0, 0.32)');
     shadowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.save();
     ctx.translate(cx, shadowY);
@@ -826,15 +713,9 @@ export class HourglassScene {
     ctx.fill();
     ctx.restore();
 
-    // 3. Rotationstransformation für die 180°-Umdrehen-Animation
+    // 3. Sanduhr-Aufbau zentriert rendern
     ctx.save();
     ctx.translate(cx, cy);
-    if (this.flipActive) {
-      const angle = this._flipEaseAngle(flipRatio);
-      const scale = 1 + Math.sin(flipRatio * Math.PI) * 0.045;
-      ctx.scale(scale, scale);
-      ctx.rotate(angle);
-    }
 
     const layerW = this._backLayer.width / this.dpr;
     const layerH = this._backLayer.height / this.dpr;
@@ -870,19 +751,6 @@ export class HourglassScene {
     ctx.drawImage(this._frontGlassLayer, -layerW * 0.5, -layerH * 0.5, layerW, layerH);
 
     ctx.restore();
-  }
-
-  /** Easing mit sanftem Einrasten bei 180°. */
-  _flipEaseAngle(t) {
-    // Sanfter Kubischer Anlauf + winziges physikalisches Feder-Überschwingen
-    if (t < 0.84) {
-      const k = t / 0.84;
-      const eased = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
-      return eased * Math.PI * 1.022;
-    }
-    const s = (t - 0.84) / 0.16;
-    const settle = 1.022 - 0.022 * (1 - Math.pow(1 - s, 2));
-    return settle * Math.PI;
   }
 
   _syncSandImageData() {
