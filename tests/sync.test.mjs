@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { TimerEngine } from '../js/timer-engine.js';
-import { HourglassPhysics } from '../js/hourglass.js';
+import { HourglassPhysics, coneProfileNorm } from '../js/hourglass.js';
 import { CandlePhysics } from '../js/candle.js';
 import { derivePinHash, pbkdf2Sha256Fallback, verifyPin } from '../js/auth.js';
 import { TIMERS_REGISTRY, getTimerDefinition } from '../js/timers-registry.js';
@@ -76,15 +76,31 @@ test('HourglassPhysics: 10-Sekunden-Lauf synchronisiert exakt bei 00:00 mit voll
   const dtSec = 1 / 60;
   let elapsedMs = 0;
   let midUpperRatio = null;
+  let prevApexS = 0;
+  let prevEdgeS = 0;
 
   while (elapsedMs < durationMs) {
     elapsedMs = Math.min(durationMs, elapsedMs + dtSec * 1000);
     hg.step(dtSec, elapsedMs, durationMs, elapsedMs < durationMs);
 
+    // Strikte Monotonie: Der untere Kegel darf niemals kurz absacken!
+    assert.ok(hg.lowerApexS >= prevApexS - 1e-12, `Kegelspitze ist abgesackt: ${prevApexS} -> ${hg.lowerApexS}`);
+    assert.ok(hg.lowerEdgeS >= prevEdgeS - 1e-12, `Kegelrand ist abgesackt: ${prevEdgeS} -> ${hg.lowerEdgeS}`);
+    prevApexS = hg.lowerApexS;
+    prevEdgeS = hg.lowerEdgeS;
+
     if (midUpperRatio === null && elapsedMs >= durationMs * 0.5) {
       midUpperRatio = hg.upperCount / initialTotal;
+      // In der Laufmitte muss der Strahl exakt bis zur Kegelspitze reichen (kein Abbrechen in der Luft!)
+      const expectedApexY = Math.max(0.06, 1 - hg.lowerApexS);
+      assert.equal(hg.streamActive, true, 'Sandstrahl muss in der Laufmitte aktiv sein');
+      assert.ok(Math.abs(hg.streamHeadY - expectedApexY) < 1e-6, 'Strahlende muss exakt an der Kegelspitze anliegen');
     }
   }
+
+  // Normiertes Kegelprofil: 0 an der Spitze (kein unsichtbarer Versatz), 1 am Rand
+  assert.equal(coneProfileNorm(0), 0);
+  assert.equal(coneProfileNorm(1), 1);
 
   // Bei 50% Zeit muss ungefähr die Hälfte des Sandes noch oben sein (leichte Vorlauf-Korrektur durch Fallzeit)
   assert.ok(

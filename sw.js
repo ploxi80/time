@@ -3,7 +3,7 @@
  * Verwendet strikt relative Pfade, damit Projekt-Subpfade (username.github.io/repo/) funktionieren.
  */
 
-const CACHE_NAME = 'visual-timer-v3';
+const CACHE_NAME = 'visual-timer-v4';
 
 const PRECACHE_ASSETS = [
   './',

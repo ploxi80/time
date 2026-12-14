@@ -12,6 +12,21 @@ const MAX_FILL_FRACTION = 0.72; // Realistische maximale Kolbenfüllung (72% des
 const GRAVITY_NORM = 2.65; // Normierte Fallbeschleunigung (1.0 = halbe Glashöhe) pro s^2
 const CONE_SLOPE_TAN = 0.64; // ~32.6° natürlicher Schüttwinkel von feinem Quarzsand
 const PROFILE_SAMPLES = 48;
+const CONE_TIP_K = 0.014;
+const CONE_TIP_C0 = Math.sqrt(CONE_TIP_K);
+const CONE_TIP_C1 = Math.sqrt(1 + CONE_TIP_K);
+
+/**
+ * Exakt normiertes Kegel-Profil für |t| in [0..1]:
+ * Garantiert coneProfileNorm(0) === 0 (exakte Kegelspitze ohne Luftversatz)
+ * und coneProfileNorm(1) === 1 (exakter Randanschluss) bei weich gerundeter Spitze.
+ * @param {number} absT
+ * @returns {number}
+ */
+export function coneProfileNorm(absT) {
+  const t = Math.max(0, Math.min(1, absT));
+  return (Math.sqrt(t * t + CONE_TIP_K) - CONE_TIP_C0) / (CONE_TIP_C1 - CONE_TIP_C0);
+}
 
 /**
  * Analytische halbe Glas-Innenbreite in normierten Koordinaten [0..0.5]
@@ -122,8 +137,7 @@ export class HourglassPhysics {
     this.sparks = [];
     this.avalancheGrains = [];
 
-    // Mikro-Welligkeit & Lawinen-Stau an der Kegelspitze
-    this.apexCrest = 0;
+    // Mikro-Welligkeit & Lawinen-Rhythmus
     this._avalancheCooldown = 0;
     this.coneJitter = new Float32Array(PROFILE_SAMPLES + 1);
     this._streamSpawnAcc = 0;
@@ -152,12 +166,11 @@ export class HourglassPhysics {
     this.falling.length = 0;
     this.sparks.length = 0;
     this.avalancheGrains.length = 0;
-    this.apexCrest = 0;
     this._avalancheCooldown = 0.35;
     this._streamSpawnAcc = 0;
 
     for (let i = 0; i <= PROFILE_SAMPLES; i++) {
-      this.coneJitter[i] = (this.rng() - 0.5) * 0.0045;
+      this.coneJitter[i] = (this.rng() - 0.5) * 0.0038;
     }
   }
 
@@ -213,10 +226,10 @@ export class HourglassPhysics {
 
     // 2. Exakte 3D-Füllhöhen aus der Volumen-Tabelle ableiten
     this._updateUpperGeometry(dt, isRunning && this.remainingFraction > 0);
-    this._updateLowerGeometry(dt, isRunning, this.depositedFraction - prevDeposited);
+    this._updateLowerGeometry();
 
     // 3. Durchgehender seidiger Fallstrahl (inkl. realistischem Abriss des letzten Korns vor 00:00)
-    const apexY = Math.max(0.08, 1 - this.lowerApexS);
+    const apexY = Math.max(0.06, 1 - this.lowerApexS);
     if (finished) {
       this.streamActive = false;
       this.streamHeadY = apexY;
@@ -282,7 +295,7 @@ export class HourglassPhysics {
     this.upperEdgeU = Math.min(0.95, baseU + rimLift);
   }
 
-  _updateLowerGeometry(dt, isRunning, depositedDelta) {
+  _updateLowerGeometry() {
     if (this.depositedFraction <= 0.0001) {
       this.lowerApexS = 0;
       this.lowerEdgeS = 0;
@@ -297,20 +310,14 @@ export class HourglassPhysics {
 
     // Kegelhöhe über dem Rand: wächst organisch mit dem Radius und dem Füllstand
     const fillGrowth = Math.min(1, Math.pow(this.depositedFraction * 4.5, 0.52));
-    const maxConeRelief = wallR * CONE_SLOPE_TAN * 1.15 * fillGrowth;
+    const maxConeRelief = wallR * CONE_SLOPE_TAN * 1.12 * fillGrowth;
     // Bei kleiner Sandmenge am Anfang sitzt der Kegel frei auf dem Boden (lowerEdgeS = 0)
-    const apexBase = Math.min(0.86, baseS + maxConeRelief * 0.56);
-    const edgeBase = Math.max(0, baseS - maxConeRelief * 0.44);
+    const targetApex = Math.min(0.86, baseS + maxConeRelief * 0.56);
+    const targetEdge = Math.max(0, baseS - maxConeRelief * 0.44);
 
-    // Mikro-Stau an der Spitze baut sich langsam auf und bricht als echte Lawine ab!
-    if (isRunning && depositedDelta > 0) {
-      this.apexCrest = Math.min(0.022, this.apexCrest + dt * 0.012);
-    } else {
-      this.apexCrest *= Math.exp(-dt * 4);
-    }
-
-    this.lowerApexS = Math.min(0.88, apexBase + this.apexCrest);
-    this.lowerEdgeS = edgeBase;
+    // Strikte Monotonie: Solange Sand einrieselt, wächst der Kegel ruhig & stetig ohne je abzusacken!
+    this.lowerApexS = Math.max(this.lowerApexS, targetApex);
+    this.lowerEdgeS = Math.max(this.lowerEdgeS, targetEdge);
   }
 
   _updateStreamParticles(dt, apexY, spawning) {
@@ -372,22 +379,21 @@ export class HourglassPhysics {
   }
 
   _updateAvalanchesAndSparks(dt, apexY, hittingCone) {
-    // Periodische, organische Mini-Lawinen an den Kegelflanken (wie echter Quarzsand!)
+    // Periodische, organische Oberflächen-Lawinen an den Kegelflanken (ohne Kegel-Absacken!)
     this._avalancheCooldown -= dt;
-    if (hittingCone && this.depositedFraction > 0.025 && (this.apexCrest > 0.015 || this._avalancheCooldown <= 0)) {
+    if (hittingCone && this.depositedFraction > 0.025 && this._avalancheCooldown <= 0) {
       const side = this.rng() < 0.5 ? -1 : 1;
       const burst = 6 + Math.floor(this.rng() * 7);
       for (let k = 0; k < burst && this.avalancheGrains.length < 70; k++) {
         this.avalancheGrains.push({
           u: 0.01 + this.rng() * 0.14,
           side,
-          speed: 0.48 + this.rng() * 0.42,
-          tone: 0.55 + this.rng() * 0.45, // frisch aufgewühlte Körner glitzern heller!
-          size: 0.85 + this.rng() * 0.9,
-          alpha: 0.95,
+          speed: 0.46 + this.rng() * 0.4,
+          tone: 0.55 + this.rng() * 0.45,
+          size: 0.85 + this.rng() * 0.85,
+          alpha: 0.94,
         });
       }
-      this.apexCrest *= 0.35;
       this._avalancheCooldown = 0.55 + this.rng() * 0.95;
     }
 
@@ -552,7 +558,28 @@ export class HourglassScene {
     ctx.restore();
   }
 
-  /** Rendert den oberen Sandkörper inkl. fließender Textur & 3D-Einzugstrichter. */
+  /**
+   * Gemeinsame Pixel-Geometrie für die untere Kammer, damit Sandkegel, Fallstrahl,
+   * Einzelkörner, Funken und Hang-Lawinen auf den Zehntel-Pixel exakt zusammentreffen.
+   */
+  _getLowerMetrics(glassW, glassH) {
+    const p = this.physics;
+    const dropSpan = glassH * 0.5 - 3;
+    const botY = dropSpan;
+    const apexY = botY - p.lowerApexS * dropSpan; // === (1 - p.lowerApexS) * dropSpan
+    const edgeY = botY - p.lowerEdgeS * dropSpan;
+    const edgeU = Math.max(0.05, 1 - p.lowerEdgeS);
+    const wallHalfW = hourglassHalfWidthNorm(edgeU) * glassW * 0.975;
+    const freeBaseHalfW = Math.min(
+      wallHalfW,
+      Math.max(5, ((botY - apexY) / CONE_SLOPE_TAN) * 1.15)
+    );
+    const coneHalfW = p.lowerEdgeS > 0.005 ? wallHalfW : freeBaseHalfW;
+
+    return { dropSpan, botY, apexY, edgeY, coneHalfW };
+  }
+
+  /** Rendert den oberen Sandkörper bündig an der Glaswand + 3D-Trichter innerhalb der oberen Ellipse. */
   _renderUpperSand(ctx, glassW, glassH) {
     const p = this.physics;
     if (p.remainingFraction <= 0.0005) return;
@@ -560,27 +587,18 @@ export class HourglassScene {
     const halfH = glassH * 0.5;
     const edgeU = p.upperEdgeU;
     const rimY = -edgeU * halfH;
-    const funnelY = -Math.max(0.004, edgeU - p.funnelDepthU) * halfH;
     const rimHalfW = hourglassHalfWidthNorm(edgeU) * glassW * 0.975;
-    const neckHalfW = hourglassHalfWidthNorm(0) * glassW * 0.95;
+    const neckHalfW = hourglassHalfWidthNorm(0) * glassW * 0.96;
+    // Ellipsenhöhe schrumpft proportional zum Hals, sodass sie nie unter y=0 hinausragt
+    const ellipseRy = Math.max(1.2, Math.min(rimHalfW * 0.22, edgeU * halfH * 0.45));
 
-    // 1. Vordere Sandmasse vom oberen Rand bis zum Glashals
+    // 1. Geschlossene vordere Sandmasse direkt an der Glaswand (keine Lücke in der Front!)
     ctx.save();
     ctx.beginPath();
-    // Obere vordere Kontur mit Trichter-Senke in der Mitte
-    const samples = 36;
-    for (let i = 0; i <= samples; i++) {
-      const t = -1 + (2 * i) / samples; // -1..+1
-      const x = t * rimHalfW;
-      const absT = Math.abs(t);
-      // Sanfte konische Trichter-Kurve
-      const dip = Math.pow(1 - absT, 1.65) * (funnelY - rimY);
-      const y = rimY + dip;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    // Entlang der rechten Glaswand bis zum Hals
-    const wallSamples = 20;
+    ctx.moveTo(-rimHalfW, rimY);
+    ctx.lineTo(rimHalfW, rimY);
+    // Entlang der rechten Glaswand bis in den Hals
+    const wallSamples = 22;
     for (let i = 1; i <= wallSamples; i++) {
       const u = edgeU * (1 - i / wallSamples);
       const x = hourglassHalfWidthNorm(u) * glassW * 0.975;
@@ -598,7 +616,7 @@ export class HourglassScene {
     }
     ctx.closePath();
 
-    // Basis-Goldton + fließende prozedurale Mineral-Sandtextur
+    // Basis-Goldton + fein fließende prozedurale Mineral-Sandtextur
     ctx.fillStyle = '#c89b5a';
     ctx.fill();
 
@@ -624,7 +642,7 @@ export class HourglassScene {
     ctx.fillStyle = bodyShade;
     ctx.fillRect(-glassW * 0.5, -halfH, glassW, halfH + 6);
 
-    // Dunklere Tiefenschattierung im unteren Hals-Bereich (dicht komprimierter Sand)
+    // Tiefenschattierung im engen Hals (dicht komprimierter Sand)
     const neckAO = ctx.createLinearGradient(0, rimY, 0, 2);
     neckAO.addColorStop(0, 'rgba(0, 0, 0, 0)');
     neckAO.addColorStop(0.7, 'rgba(42, 24, 8, 0.18)');
@@ -635,91 +653,85 @@ export class HourglassScene {
     ctx.restore();
     ctx.restore();
 
-    // 2. 3D-Perspektiv-Oberfläche oben (elliptischer Trichter-Krater!)
-    const ellipseRy = Math.max(3, rimHalfW * 0.21);
+    // 2. 3D-Perspektiv-Oberfläche oben: voll deckende Ellipse mit realistischem Einzugstrichter innen!
     ctx.save();
     ctx.beginPath();
     ctx.ellipse(0, rimY, rimHalfW, ellipseRy, 0, 0, Math.PI * 2);
     ctx.clip();
 
-    // Grundfarbe der Trichter-Innenseite
+    // Voll deckender Trichter-Böschungsverlauf (Außen heller Rand -> Mitte schattiger Trichter)
+    const funnelStrength = Math.min(1, p.funnelDepthU / 0.18);
+    const vortexY = rimY + ellipseRy * (0.08 + funnelStrength * 0.12);
     const craterGrad = ctx.createRadialGradient(
-      -rimHalfW * 0.12,
-      rimY - ellipseRy * 0.2,
-      2,
       0,
-      rimY + (funnelY - rimY) * 0.35,
-      rimHalfW * 1.1
+      vortexY,
+      Math.max(1, rimHalfW * 0.04),
+      0,
+      rimY,
+      rimHalfW * 1.06
     );
-    craterGrad.addColorStop(0, '#785024'); // tiefer schattiger Trichter-Schlund
-    craterGrad.addColorStop(0.32, '#ba8b4c');
-    craterGrad.addColorStop(0.72, '#e4be7e'); // beleuchtete Trichter-Böschung
-    craterGrad.addColorStop(1, '#f3d7a3');    // heller Rand
+    craterGrad.addColorStop(0, funnelStrength > 0.15 ? '#6d471d' : '#b8894a');
+    craterGrad.addColorStop(0.28, funnelStrength > 0.15 ? '#a97a3e' : '#cea05f');
+    craterGrad.addColorStop(0.68, '#deb775');
+    craterGrad.addColorStop(1, '#f0d39a');
     ctx.fillStyle = craterGrad;
     ctx.fillRect(-rimHalfW - 2, rimY - ellipseRy - 2, rimHalfW * 2 + 4, ellipseRy * 2 + 4);
 
-    // Textur auch auf der Trichter-Oberfläche (gleitet sanft zur Mitte)
+    // Mineral-Sandtextur auf der Trichter-Oberfläche
     if (this._sandPattern) {
       ctx.save();
-      ctx.globalAlpha = 0.55;
-      const tShift = (p.flowAdvection * 110) % 256;
+      ctx.globalAlpha = 0.52;
+      const tShift = (p.flowAdvection * 115) % 256;
       ctx.translate(0, tShift);
       ctx.fillStyle = this._sandPattern;
       ctx.fillRect(-rimHalfW - 2, rimY - ellipseRy - tShift - 4, rimHalfW * 2 + 4, ellipseRy * 2 + 8);
       ctx.restore();
     }
 
-    // Gerichtete 3D-Krater-Beleuchtung: ferne Wand heller, vordere Wand im Schatten
+    // Gerichtete 3D-Trichter-Beleuchtung: hintere Trichterwand fängt Licht, vordere Wand im Schatten
     const craterDir = ctx.createLinearGradient(0, rimY - ellipseRy, 0, rimY + ellipseRy);
-    craterDir.addColorStop(0, 'rgba(255, 245, 222, 0.36)');
-    craterDir.addColorStop(0.5, 'rgba(110, 68, 25, 0.12)');
-    craterDir.addColorStop(1, 'rgba(28, 14, 4, 0.42)');
+    craterDir.addColorStop(0, 'rgba(255, 246, 224, 0.34)');
+    craterDir.addColorStop(0.48, 'rgba(110, 68, 25, 0.1)');
+    craterDir.addColorStop(1, 'rgba(28, 14, 4, 0.36)');
     ctx.fillStyle = craterDir;
     ctx.fillRect(-rimHalfW - 2, rimY - ellipseRy - 2, rimHalfW * 2 + 4, ellipseRy * 2 + 4);
 
-    // Zentraler tiefer Trichter-Schatten-Punkt
-    if (p.funnelDepthU > 0.025) {
-      const pitR = Math.min(rimHalfW * 0.42, 4 + p.funnelDepthU * halfH * 0.72);
-      const pitGrad = ctx.createRadialGradient(0, rimY + ellipseRy * 0.15, 0.5, 0, rimY + ellipseRy * 0.15, pitR);
-      pitGrad.addColorStop(0, 'rgba(42, 22, 6, 0.65)');
-      pitGrad.addColorStop(0.55, 'rgba(72, 40, 12, 0.28)');
-      pitGrad.addColorStop(1, 'rgba(72, 40, 12, 0)');
+    // Tiefer konischer Einzugspunkt genau in der Mitte des Trichters (proportional zur Trichtertiefe)
+    if (funnelStrength > 0.08) {
+      const pitRx = Math.min(rimHalfW * 0.44, 3 + funnelStrength * rimHalfW * 0.34);
+      const pitRy = Math.max(1.5, pitRx * 0.34);
+      ctx.save();
+      ctx.translate(0, vortexY);
+      ctx.scale(1, pitRy / Math.max(1, pitRx));
+      const pitGrad = ctx.createRadialGradient(0, 0, 0.5, 0, 0, pitRx);
+      pitGrad.addColorStop(0, `rgba(34, 17, 4, ${(0.62 * funnelStrength).toFixed(3)})`);
+      pitGrad.addColorStop(0.55, `rgba(68, 38, 12, ${(0.24 * funnelStrength).toFixed(3)})`);
+      pitGrad.addColorStop(1, 'rgba(68, 38, 12, 0)');
       ctx.fillStyle = pitGrad;
       ctx.beginPath();
-      ctx.arc(0, rimY + ellipseRy * 0.15, pitR, 0, Math.PI * 2);
+      ctx.arc(0, 0, pitRx, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
 
     ctx.restore();
 
-    // Zarte helle Sand-Kante vorne an der Glaswand
-    ctx.strokeStyle = 'rgba(255, 242, 212, 0.32)';
-    ctx.lineWidth = 1.0;
+    // Zarte, nahtlose vordere Übergangskante an der Glaswand
+    ctx.strokeStyle = 'rgba(255, 242, 212, 0.24)';
+    ctx.lineWidth = 0.9;
     ctx.beginPath();
-    ctx.ellipse(0, rimY, rimHalfW * 0.99, ellipseRy, 0, 0.15, Math.PI - 0.15);
+    ctx.ellipse(0, rimY, rimHalfW * 0.99, ellipseRy, 0, 0.12, Math.PI - 0.12);
     ctx.stroke();
   }
 
-  /** Rendert den unteren 3D-Sandkegel mit Hangbeleuchtung, Textur & rollenden Lawinen. */
+  /** Rendert den unteren 3D-Sandkegel mit exakter Spitze, Hangbeleuchtung & Oberflächen-Lawinen. */
   _renderLowerSand(ctx, glassW, glassH) {
     const p = this.physics;
     if (p.depositedFraction <= 0.0005) return;
 
-    const halfH = glassH * 0.5;
-    const botY = halfH - 2;
-    const apexY = botY - p.lowerApexS * (halfH - 6);
-    const edgeY = botY - p.lowerEdgeS * (halfH - 6);
-    const edgeU = Math.max(0.05, 1 - p.lowerEdgeS);
-    const wallHalfW = hourglassHalfWidthNorm(edgeU) * glassW * 0.975;
+    const { dropSpan, botY, apexY, edgeY, coneHalfW } = this._getLowerMetrics(glassW, glassH);
 
-    // Kegel-Basisbreite bei kleiner Sandmenge am Boden realistisch schmal halten
-    const freeBaseHalfW = Math.min(
-      wallHalfW,
-      Math.max(5, ((botY - apexY) / CONE_SLOPE_TAN) * 1.15)
-    );
-    const coneHalfW = p.lowerEdgeS > 0.005 ? wallHalfW : freeBaseHalfW;
-
-    // 1. Kontur des unteren Sandkegels (glatter natürlicher Schüttwinkel mit sanfter runder Spitze)
+    // 1. Kontur des unteren Sandkegels (exakt coneProfileNorm(0) === 0 an der Spitze!)
     ctx.save();
     ctx.beginPath();
     const samples = PROFILE_SAMPLES;
@@ -727,10 +739,10 @@ export class HourglassScene {
       const t = -1 + (2 * i) / samples; // -1..+1
       const x = t * coneHalfW;
       const absT = Math.abs(t);
-      // Leicht gerundete Kegelspitze + natürliche konvexe/konkave Flanke
-      const coneProfile = Math.sqrt(absT * absT + 0.018) / Math.sqrt(1.018);
-      const jitter = p.coneJitter[i] * halfH;
-      const y = apexY + (edgeY - apexY) * coneProfile + jitter;
+      const profile = coneProfileNorm(absT);
+      // Mikro-Körnung an den Flanken, an Spitze (0) und Rand (1) exakt 0 für sauberen Kontakt!
+      const jitter = p.coneJitter[i] * dropSpan * Math.sin(absT * Math.PI);
+      const y = apexY + (edgeY - apexY) * profile + jitter;
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -741,11 +753,11 @@ export class HourglassScene {
       for (let i = 1; i <= steps; i++) {
         const s = p.lowerEdgeS * (1 - i / steps);
         const u = 1 - s;
-        ctx.lineTo(hourglassHalfWidthNorm(u) * glassW * 0.975, botY - s * (halfH - 6));
+        ctx.lineTo(hourglassHalfWidthNorm(u) * glassW * 0.975, botY - s * dropSpan);
       }
     }
-    ctx.lineTo(hourglassHalfWidthNorm(1) * glassW * 0.98, botY + 4);
-    ctx.lineTo(-hourglassHalfWidthNorm(1) * glassW * 0.98, botY + 4);
+    ctx.lineTo(hourglassHalfWidthNorm(1) * glassW * 0.98, botY + 5);
+    ctx.lineTo(-hourglassHalfWidthNorm(1) * glassW * 0.98, botY + 5);
 
     // Linke Wand hoch
     if (p.lowerEdgeS > 0.005) {
@@ -753,7 +765,7 @@ export class HourglassScene {
       for (let i = steps - 1; i >= 0; i--) {
         const s = p.lowerEdgeS * (1 - i / steps);
         const u = 1 - s;
-        ctx.lineTo(-hourglassHalfWidthNorm(u) * glassW * 0.975, botY - s * (halfH - 6));
+        ctx.lineTo(-hourglassHalfWidthNorm(u) * glassW * 0.975, botY - s * dropSpan);
       }
     }
     ctx.closePath();
@@ -773,43 +785,42 @@ export class HourglassScene {
     // 2. Gerichtete 3D-Kegel-Beleuchtung:
     //    Linke Flanke fängt warmes Atelierlicht, rechte Flanke liegt im reichen Bernstein-Schatten!
     const coneLight = ctx.createLinearGradient(-coneHalfW, apexY, coneHalfW, edgeY);
-    coneLight.addColorStop(0, 'rgba(34, 18, 6, 0.38)');      // linker Glasrand-Schatten
-    coneLight.addColorStop(0.24, 'rgba(255, 244, 214, 0.28)'); // hell beleuchtete linke Kegelflanke
-    coneLight.addColorStop(0.49, 'rgba(255, 248, 228, 0.16)'); // sanfter Grat an der Spitze
-    coneLight.addColorStop(0.56, 'rgba(55, 30, 8, 0.24)');     // Schattenumbruch rechts vom Grat
-    coneLight.addColorStop(0.84, 'rgba(32, 16, 4, 0.44)');     // rechte Schattenseite
-    coneLight.addColorStop(1, 'rgba(14, 7, 2, 0.62)');         // rechter Glasrand-Schatten
+    coneLight.addColorStop(0, 'rgba(34, 18, 6, 0.38)');
+    coneLight.addColorStop(0.24, 'rgba(255, 244, 214, 0.28)');
+    coneLight.addColorStop(0.49, 'rgba(255, 248, 228, 0.16)');
+    coneLight.addColorStop(0.56, 'rgba(55, 30, 8, 0.24)');
+    coneLight.addColorStop(0.84, 'rgba(32, 16, 4, 0.44)');
+    coneLight.addColorStop(1, 'rgba(14, 7, 2, 0.62)');
     ctx.fillStyle = coneLight;
     ctx.fillRect(-glassW * 0.55, apexY - 8, glassW * 1.1, botY - apexY + 18);
 
     // 3. Weiche Kontakt-Okklusion am unteren Glasboden
-    const floorAO = ctx.createLinearGradient(0, botY - 22, 0, botY + 4);
+    const floorAO = ctx.createLinearGradient(0, botY - 22, 0, botY + 5);
     floorAO.addColorStop(0, 'rgba(0, 0, 0, 0)');
     floorAO.addColorStop(1, 'rgba(18, 9, 3, 0.52)');
     ctx.fillStyle = floorAO;
     ctx.fillRect(-glassW * 0.55, botY - 22, glassW * 1.1, 28);
 
-    // 4. Feiner Licht-Highlight-Punkt auf der frisch beregneten Kegelspitze
-    const apexGlow = ctx.createRadialGradient(-2, apexY + 2, 0.5, 0, apexY + 4, Math.min(24, coneHalfW * 0.45));
-    apexGlow.addColorStop(0, 'rgba(255, 248, 226, 0.34)');
+    // 4. Feiner Licht-Highlight-Punkt exakt auf der beregneten Kegelspitze
+    const apexGlow = ctx.createRadialGradient(-1.5, apexY + 1.5, 0.5, 0, apexY + 3, Math.min(22, coneHalfW * 0.45));
+    apexGlow.addColorStop(0, 'rgba(255, 250, 232, 0.36)');
     apexGlow.addColorStop(1, 'rgba(255, 240, 200, 0)');
     ctx.fillStyle = apexGlow;
     ctx.beginPath();
-    ctx.arc(0, apexY + 4, Math.min(24, coneHalfW * 0.45), 0, Math.PI * 2);
+    ctx.arc(0, apexY + 3, Math.min(22, coneHalfW * 0.45), 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
     ctx.restore();
 
-    // 5. Lebendige, glitzernde Hang-Lawinen (einzelne Körner rollen sichtbar über die Flanken!)
+    // 5. Lebendige, glitzernde Hang-Lawinen exakt entlang der sichtbaren Kegelflanke
     const grains = p.avalancheGrains;
     if (grains.length > 0) {
       for (let i = 0; i < grains.length; i++) {
         const g = grains[i];
         const t = g.u;
         const gx = g.side * t * coneHalfW * 0.96;
-        const coneProfile = Math.sqrt(t * t + 0.018) / Math.sqrt(1.018);
-        const gy = apexY + (edgeY - apexY) * coneProfile - 0.5;
+        const gy = apexY + (edgeY - apexY) * coneProfileNorm(t) - 0.4;
         const bright = g.side < 0 ? 1 : 0.78;
         const r = Math.round((224 + g.tone * 31) * bright);
         const gr = Math.round((192 + g.tone * 42) * bright);
@@ -823,50 +834,54 @@ export class HourglassScene {
     }
   }
 
-  /** Rendert den seidigen, durchgehenden Goldsand-Strahl & Aufprall-Funken. */
+  /** Rendert den seidigen, durchgehenden Goldsand-Strahl exakt bis auf die sichtbare Kegelspitze. */
   _renderFallingStream(ctx, glassW, glassH) {
     const p = this.physics;
-    const halfH = glassH * 0.5;
-    const spanY = halfH - 6;
+    const { dropSpan, apexY } = this._getLowerMetrics(glassW, glassH);
+    const contactY = apexY + 1.8; // 1.8px sauber in die Spitze eingebettet -> niemals Luftspalt!
 
-    // 1. Durchgehender seidiger Goldsand-Faden (reißt kurz vor 00:00 sauber am Hals ab!)
+    // 1. Durchgehender seidiger Goldsand-Faden direkt aus dem Glashals bis in die Kegelspitze
     if (p.streamActive && p.streamIntensity > 0.02) {
-      const yTop = p.streamTailY * spanY;
-      const yBot = p.streamHeadY * spanY;
-      const threadW = Math.max(1.15, (1.1 + p.streamIntensity * 1.15));
+      const yTop = p.streamTailY > 0.002 ? p.streamTailY * dropSpan : -2;
+      const headPx = p.streamHeadY * dropSpan;
+      const yBot = headPx >= apexY - 1.5 ? contactY : headPx;
 
-      // Sanfter äußerer Goldschimmer
-      const glowGrad = ctx.createLinearGradient(0, yTop, 0, yBot);
-      glowGrad.addColorStop(0, `rgba(248, 224, 174, ${(0.28 * p.streamIntensity).toFixed(3)})`);
-      glowGrad.addColorStop(0.5, `rgba(235, 198, 134, ${(0.2 * p.streamIntensity).toFixed(3)})`);
-      glowGrad.addColorStop(1, `rgba(252, 232, 186, ${(0.32 * p.streamIntensity).toFixed(3)})`);
-      ctx.strokeStyle = glowGrad;
-      ctx.lineWidth = threadW * 2.1;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(0, yTop);
-      ctx.lineTo(0, yBot);
-      ctx.stroke();
+      if (yBot > yTop + 1) {
+        const threadW = Math.max(1.2, 1.15 + p.streamIntensity * 1.1);
 
-      // Scharfer seidiger Kernstrahl
-      const coreGrad = ctx.createLinearGradient(0, yTop, 0, yBot);
-      coreGrad.addColorStop(0, `rgba(252, 234, 194, ${(0.9 * p.streamIntensity).toFixed(3)})`);
-      coreGrad.addColorStop(0.55, `rgba(232, 194, 128, ${(0.76 * p.streamIntensity).toFixed(3)})`);
-      coreGrad.addColorStop(1, `rgba(255, 240, 204, ${(0.88 * p.streamIntensity).toFixed(3)})`);
-      ctx.strokeStyle = coreGrad;
-      ctx.lineWidth = threadW;
-      ctx.beginPath();
-      ctx.moveTo(0, yTop);
-      ctx.lineTo(0, yBot);
-      ctx.stroke();
+        // Sanfter äußerer Goldschimmer
+        const glowGrad = ctx.createLinearGradient(0, yTop, 0, yBot);
+        glowGrad.addColorStop(0, `rgba(248, 224, 174, ${(0.28 * p.streamIntensity).toFixed(3)})`);
+        glowGrad.addColorStop(0.5, `rgba(235, 198, 134, ${(0.22 * p.streamIntensity).toFixed(3)})`);
+        glowGrad.addColorStop(1, `rgba(252, 232, 186, ${(0.34 * p.streamIntensity).toFixed(3)})`);
+        ctx.strokeStyle = glowGrad;
+        ctx.lineWidth = threadW * 2.1;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, yTop);
+        ctx.lineTo(0, yBot);
+        ctx.stroke();
+
+        // Scharfer seidiger Kernstrahl
+        const coreGrad = ctx.createLinearGradient(0, yTop, 0, yBot);
+        coreGrad.addColorStop(0, `rgba(252, 234, 194, ${(0.92 * p.streamIntensity).toFixed(3)})`);
+        coreGrad.addColorStop(0.55, `rgba(232, 194, 128, ${(0.78 * p.streamIntensity).toFixed(3)})`);
+        coreGrad.addColorStop(1, `rgba(255, 240, 204, ${(0.9 * p.streamIntensity).toFixed(3)})`);
+        ctx.strokeStyle = coreGrad;
+        ctx.lineWidth = threadW;
+        ctx.beginPath();
+        ctx.moveTo(0, yTop);
+        ctx.lineTo(0, yBot);
+        ctx.stroke();
+      }
     }
 
-    // 2. Einzelne beschleunigte Sandkörner im Fallstrahl (sorgen für echtes Rieseln!)
+    // 2. Einzelne beschleunigte Sandkörner im Fallstrahl exakt bis zur sichtbaren Kegelspitze
     const falling = p.falling;
     for (let i = 0; i < falling.length; i++) {
       const f = falling[i];
       const fx = f.x * glassW;
-      const fy = f.y * spanY;
+      const fy = Math.min(contactY, f.y * dropSpan);
       const streak = Math.min(6.5, Math.max(1.6, f.vy * 2.4));
       const r = Math.round(220 + f.tone * 35);
       const g = Math.round(186 + f.tone * 46);
@@ -877,18 +892,18 @@ export class HourglassScene {
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(fx, fy - streak * 0.65);
-      ctx.lineTo(fx, fy + streak * 0.35);
+      ctx.lineTo(fx, Math.min(contactY, fy + streak * 0.35));
       ctx.stroke();
     }
 
-    // 3. Feine Quarz-Aufprall-Funken an der Kegelspitze
+    // 3. Feine Quarz-Aufprall-Funken direkt auf der sichtbaren Kegelspitze
     const sparks = p.sparks;
     for (let i = 0; i < sparks.length; i++) {
       const s = sparks[i];
       const alpha = Math.max(0, s.life / s.maxLife) * 0.85;
       ctx.fillStyle = `rgba(255, 238, 198, ${alpha.toFixed(3)})`;
       ctx.beginPath();
-      ctx.arc(s.x * glassW, s.y * spanY, 0.95, 0, Math.PI * 2);
+      ctx.arc(s.x * glassW, Math.min(contactY, s.y * dropSpan), 0.95, 0, Math.PI * 2);
       ctx.fill();
     }
   }
