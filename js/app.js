@@ -430,9 +430,7 @@ class VisualTimerApp {
     if (this.activeDef.usesOrientation) {
       this._requestTiltPermissionIfNeeded();
     }
-    if (this.activeDef.audioMode === 'candle') {
-      this.audio.playLightCandle();
-    }
+    this.audio.playModeStart(this.activeDef.audioMode);
     this.activeScene.reset();
     this.timer.restart();
   }

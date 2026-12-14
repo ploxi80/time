@@ -7,6 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { TimerEngine } from '../js/timer-engine.js';
 import { HourglassPhysics, coneProfileNorm } from '../js/hourglass.js';
 import { CandlePhysics } from '../js/candle.js';
+import { FusePhysics } from '../js/fuse.js';
+import { IceCubePhysics } from '../js/icecube.js';
+import { CassettePhysics } from '../js/cassette.js';
+import { FlowerPhysics } from '../js/flower.js';
+import { WaterTankPhysics } from '../js/watertank.js';
 import { derivePinHash, pbkdf2Sha256Fallback, verifyPin } from '../js/auth.js';
 import { TIMERS_REGISTRY, getTimerDefinition } from '../js/timers-registry.js';
 
@@ -183,8 +188,9 @@ test('CandlePhysics: 10-Sekunden- und 10-Minuten-Läufe brennen synchron ab, bil
   }
 });
 
-test('Timer-Registry: Erweiterbare Architektur für Start-Auswahl', () => {
-  assert.ok(TIMERS_REGISTRY.length >= 2);
+test('Timer-Registry: Alle 7 visuellen Timer sauber registriert & erweiterbar', () => {
+  assert.equal(TIMERS_REGISTRY.length, 7);
+  const expectedIds = ['hourglass', 'candle', 'fuse', 'icecube', 'cassette', 'flower', 'watertank'];
   const ids = new Set();
   for (const def of TIMERS_REGISTRY) {
     assert.ok(def.id && !ids.has(def.id), `Doppelte oder leere Timer-ID: ${def.id}`);
@@ -197,8 +203,124 @@ test('Timer-Registry: Erweiterbare Architektur für Start-Auswahl', () => {
     assert.equal(typeof scene.update, 'function');
     assert.equal(typeof scene.render, 'function');
   }
-  assert.equal(getTimerDefinition('hourglass').id, 'hourglass');
-  assert.equal(getTimerDefinition('candle').id, 'candle');
+  for (const id of expectedIds) {
+    assert.equal(getTimerDefinition(id).id, id);
+  }
+});
+
+test('FusePhysics: Lunte brennt exakt bis 00:00 mit Funkenflug, Screen-Shake & Comic-Rauchwolke', () => {
+  for (const durationMs of [10_000, 600_000]) {
+    const fuse = new FusePhysics(7);
+    const stepMs = durationMs === 10_000 ? 20 : 120;
+    let elapsed = 0;
+    let sawSparks = false;
+
+    while (elapsed < durationMs) {
+      elapsed = Math.min(durationMs, elapsed + stepMs);
+      fuse.step(Math.min(0.05, stepMs / 1000), elapsed, durationMs, elapsed < durationMs);
+      if (elapsed < durationMs) {
+        assert.equal(fuse.exploded, false, 'Bombe darf nicht vor 00:00 explodieren');
+        if (fuse.sparks.length > 0) sawSparks = true;
+      }
+    }
+
+    assert.equal(sawSparks, true, 'Erwarte animierten Funkenflug während des Brennens');
+    assert.equal(fuse.exploded, true, 'Explosion muss exakt bei 00:00 auslösen');
+    assert.ok(fuse.shakeTime > 0.4, 'Screen-Shake muss bei 00:00 starten');
+    assert.ok(fuse.cloudPuffs.length >= 15, 'Comic-Rauchwolke muss bei 00:00 entstehen');
+  }
+});
+
+test('IceCubePhysics: Eiswürfel schmilzt monoton bis 00:00 während Pfütze & Ripples wachsen', () => {
+  for (const durationMs of [10_000, 600_000]) {
+    const ice = new IceCubePhysics(11);
+    const stepMs = durationMs === 10_000 ? 20 : 120;
+    let elapsed = 0;
+    let prevScale = ice.cubeScale;
+    let prevPuddle = ice.puddleFraction;
+    let sawRipples = false;
+
+    while (elapsed < durationMs) {
+      elapsed = Math.min(durationMs, elapsed + stepMs);
+      ice.step(Math.min(0.05, stepMs / 1000), elapsed, durationMs, elapsed < durationMs);
+      assert.ok(ice.cubeScale <= prevScale + 1e-9, 'Eiswürfel darf nicht wieder wachsen');
+      assert.ok(ice.puddleFraction >= prevPuddle - 1e-9, 'Pfütze darf nicht wieder schrumpfen');
+      prevScale = ice.cubeScale;
+      prevPuddle = ice.puddleFraction;
+      if (ice.ripples.length > 0) sawRipples = true;
+    }
+
+    assert.equal(ice.melted, true);
+    assert.equal(ice.cubeScale, 0);
+    assert.equal(ice.puddleFraction, 1.0);
+    assert.equal(sawRipples, true, 'Erwarte Wasser-Wellenringe auf der Pfütze');
+  }
+});
+
+test('CassettePhysics: Magnetband-Flächenerhaltung (R²) & realistische Spulendrehzahlen', () => {
+  const cas = new CassettePhysics();
+  const initAreaSum = cas.leftRadius * cas.leftRadius + cas.rightRadius * cas.rightRadius;
+  const durationMs = 10_000;
+  let elapsed = 0;
+
+  while (elapsed < durationMs) {
+    elapsed = Math.min(durationMs, elapsed + 20);
+    cas.step(0.02, elapsed, durationMs, elapsed < durationMs);
+    const areaSum = cas.leftRadius * cas.leftRadius + cas.rightRadius * cas.rightRadius;
+    assert.ok(Math.abs(areaSum - initAreaSum) < 1e-6, 'Bandfläche muss konstant bleiben');
+  }
+
+  assert.equal(cas.finished, true);
+  assert.ok(Math.abs(cas.leftRadius - 0.36) < 1e-6, 'Linke Spule muss bei 00:00 leer sein');
+  assert.ok(Math.abs(cas.rightRadius - 1.0) < 1e-6, 'Rechte Spule muss bei 00:00 voll sein');
+  assert.ok(cas.leftAngle < -5 && cas.rightAngle < -5, 'Beide Räder müssen sich gedreht haben');
+});
+
+test('FlowerPhysics: Keimling -> Blätter -> Blüte öffnet sich exakt bei 00:00', () => {
+  for (const durationMs of [10_000, 600_000]) {
+    const fl = new FlowerPhysics(19);
+    const stepMs = durationMs === 10_000 ? 20 : 120;
+    let elapsed = 0;
+    let bloomAtHalf = 0;
+
+    while (elapsed < durationMs) {
+      elapsed = Math.min(durationMs, elapsed + stepMs);
+      fl.step(Math.min(0.05, stepMs / 1000), elapsed, durationMs, elapsed < durationMs);
+      if (Math.abs(elapsed - durationMs * 0.5) < stepMs) {
+        bloomAtHalf = fl.bloomOpen;
+        assert.ok(fl.stemGrowth > 0.45, 'Stängel muss bei 50% gewachsen sein');
+        assert.ok(fl.leafGrowth[0] > 0.8, 'Erste Blätter müssen bei 50% entfaltet sein');
+      }
+    }
+
+    assert.equal(bloomAtHalf, 0, 'Blüte darf erst gegen Ende aufgehen');
+    assert.equal(fl.fullyBloomed, true);
+    assert.equal(fl.bloomOpen, 1.0, 'Blüte muss bei 00:00 exakt voll geöffnet sein');
+  }
+});
+
+test('WaterTankPhysics: Tank leert sich monoton bis 00:00 und Papierboot setzt sanft am Boden auf', () => {
+  for (const durationMs of [10_000, 600_000]) {
+    const wt = new WaterTankPhysics(23);
+    const stepMs = durationMs === 10_000 ? 20 : 120;
+    let elapsed = 0;
+    let prevWater = wt.waterLevel;
+    let sawDrain = false;
+
+    while (elapsed < durationMs) {
+      elapsed = Math.min(durationMs, elapsed + stepMs);
+      wt.step(Math.min(0.05, stepMs / 1000), elapsed, durationMs, elapsed < durationMs);
+      assert.ok(wt.waterLevel <= prevWater + 1e-9, 'Wasserstand darf beim Ablaufen nicht steigen');
+      prevWater = wt.waterLevel;
+      if (wt.valveOpen && wt.drainDrops.length > 0) sawDrain = true;
+    }
+
+    assert.equal(wt.empty, true);
+    assert.equal(wt.waterLevel, 0);
+    assert.equal(wt.valveOpen, false);
+    assert.equal(wt.boatGrounded, true, 'Papierboot muss bei 00:00 am Boden aufsitzen');
+    assert.equal(sawDrain, true, 'Erwarte ablaufenden Wasserstrom am Ventil');
+  }
 });
 
 test('GitHub Pages Kompatibilität: Keine absoluten Root-Pfade und .nojekyll vorhanden', () => {
@@ -217,6 +339,11 @@ test('GitHub Pages Kompatibilität: Keine absoluten Root-Pfade und .nojekyll vor
     'js/audio.js',
     'js/hourglass.js',
     'js/candle.js',
+    'js/fuse.js',
+    'js/icecube.js',
+    'js/cassette.js',
+    'js/flower.js',
+    'js/watertank.js',
   ];
 
   for (const relPath of filesToCheck) {
