@@ -696,17 +696,17 @@ export class HourglassScene {
     ctx.fillStyle = craterDir;
     ctx.fillRect(-rimHalfW - 2, rimY - ellipseRy - 2, rimHalfW * 2 + 4, ellipseRy * 2 + 4);
 
-    // Tiefer konischer Einzugspunkt genau in der Mitte des Trichters (proportional zur Trichtertiefe)
+    // Tiefer konischer Einzugspunkt genau in der Mitte des Trichters (weicher warmer Goldschatten)
     if (funnelStrength > 0.08) {
-      const pitRx = Math.min(rimHalfW * 0.44, 3 + funnelStrength * rimHalfW * 0.34);
-      const pitRy = Math.max(1.5, pitRx * 0.34);
+      const pitRx = Math.min(rimHalfW * 0.42, 3 + funnelStrength * rimHalfW * 0.3);
+      const pitRy = Math.max(1.5, pitRx * 0.32);
       ctx.save();
       ctx.translate(0, vortexY);
       ctx.scale(1, pitRy / Math.max(1, pitRx));
       const pitGrad = ctx.createRadialGradient(0, 0, 0.5, 0, 0, pitRx);
-      pitGrad.addColorStop(0, `rgba(34, 17, 4, ${(0.62 * funnelStrength).toFixed(3)})`);
-      pitGrad.addColorStop(0.55, `rgba(68, 38, 12, ${(0.24 * funnelStrength).toFixed(3)})`);
-      pitGrad.addColorStop(1, 'rgba(68, 38, 12, 0)');
+      pitGrad.addColorStop(0, `rgba(92, 54, 18, ${(0.42 * funnelStrength).toFixed(3)})`);
+      pitGrad.addColorStop(0.58, `rgba(124, 78, 28, ${(0.18 * funnelStrength).toFixed(3)})`);
+      pitGrad.addColorStop(1, 'rgba(124, 78, 28, 0)');
       ctx.fillStyle = pitGrad;
       ctx.beginPath();
       ctx.arc(0, 0, pitRx, 0, Math.PI * 2);
@@ -747,7 +747,7 @@ export class HourglassScene {
       else ctx.lineTo(x, y);
     }
 
-    // Rechte Wand bis zum Boden
+    // Rechte Wand bis zum Boden (bei kleinem Anfangskegel exakt auf ±coneHalfW schließen!)
     if (p.lowerEdgeS > 0.005) {
       const steps = 12;
       for (let i = 1; i <= steps; i++) {
@@ -755,18 +755,16 @@ export class HourglassScene {
         const u = 1 - s;
         ctx.lineTo(hourglassHalfWidthNorm(u) * glassW * 0.975, botY - s * dropSpan);
       }
-    }
-    ctx.lineTo(hourglassHalfWidthNorm(1) * glassW * 0.98, botY + 5);
-    ctx.lineTo(-hourglassHalfWidthNorm(1) * glassW * 0.98, botY + 5);
-
-    // Linke Wand hoch
-    if (p.lowerEdgeS > 0.005) {
-      const steps = 12;
+      ctx.lineTo(hourglassHalfWidthNorm(1) * glassW * 0.98, botY + 5);
+      ctx.lineTo(-hourglassHalfWidthNorm(1) * glassW * 0.98, botY + 5);
       for (let i = steps - 1; i >= 0; i--) {
         const s = p.lowerEdgeS * (1 - i / steps);
         const u = 1 - s;
         ctx.lineTo(-hourglassHalfWidthNorm(u) * glassW * 0.975, botY - s * dropSpan);
       }
+    } else {
+      ctx.lineTo(coneHalfW, botY + 5);
+      ctx.lineTo(-coneHalfW, botY + 5);
     }
     ctx.closePath();
 

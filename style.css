@@ -482,7 +482,16 @@ body {
 
 .home-footer {
   padding-top: 10px;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.app-version {
+  font-size: 0.72rem;
+  color: rgba(246, 239, 228, 0.3);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ==========================================================================

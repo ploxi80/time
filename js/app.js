@@ -635,7 +635,7 @@ class VisualTimerApp {
 
 // App & PWA Service Worker initialisieren
 window.addEventListener('DOMContentLoaded', () => {
-  new VisualTimerApp();
+  const app = new VisualTimerApp();
 
   if (
     'serviceWorker' in navigator &&
@@ -643,6 +643,19 @@ window.addEventListener('DOMContentLoaded', () => {
       location.hostname === 'localhost' ||
       location.hostname === '127.0.0.1')
   ) {
-    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloading = false;
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      if (app.timer.state === 'running') return;
+      reloading = true;
+      window.location.reload();
+    });
+
+    navigator.serviceWorker
+      .register('./sw.js', { scope: './', updateViaCache: 'none' })
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
   }
 });

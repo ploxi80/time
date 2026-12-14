@@ -1,9 +1,10 @@
 /**
  * Service Worker für Visual Timer (PWA & Offline-Fähigkeit auf GitHub Pages).
- * Verwendet strikt relative Pfade, damit Projekt-Subpfade (username.github.io/repo/) funktionieren.
+ * Verwendet strikt relative Pfade sowie cache: 'reload' / 'no-cache', damit
+ * GitHub-Pages-Updates sofort den 10-Minuten-HTTP-Cache umgehen.
  */
 
-const CACHE_NAME = 'visual-timer-v4';
+const CACHE_NAME = 'visual-timer-v5';
 
 const PRECACHE_ASSETS = [
   './',
@@ -27,7 +28,17 @@ const PRECACHE_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        PRECACHE_ASSETS.map(async (asset) => {
+          const freshReq = new Request(asset, { cache: 'reload' });
+          const res = await fetch(freshReq);
+          if (res && res.ok) {
+            await cache.put(asset, res.clone());
+          }
+        })
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -52,10 +63,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-First mit Offline-Cache-Fallback:
-  // Online immer aktuelle GitHub-Pages-Version, offline sofort startbar.
+  // Network-First mit ETag-Revalidierung (umgeht GitHub Pages 10-Min-HTTP-Cache)
+  // und sofortigem Offline-Cache-Fallback.
   event.respondWith(
-    fetch(req)
+    fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
       .then((res) => {
         if (res && res.status === 200 && res.type === 'basic') {
           const copy = res.clone();
@@ -64,7 +75,7 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       .catch(async () => {
-        const cached = await caches.match(req);
+        const cached = await caches.match(req, { ignoreSearch: true });
         if (cached) return cached;
         if (req.mode === 'navigate') {
           const fallback = await caches.match('./index.html');
