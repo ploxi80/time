@@ -107,6 +107,35 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * Einheitlicher, sehr sanfter 10-Sekunden-Countdown-Puls (10..1) für alle Timer.
+   * Weicher, warmer Marimba-/Sinus-Impuls, der auf den letzten 3 Sekunden sanft ansteigt.
+   * @param {number} secondsLeft 10..1
+   */
+  playCountdownTick(secondsLeft) {
+    if (!this.ctx || this._muted || this.ctx.state !== 'running') return;
+    const sec = Math.max(1, Math.min(10, Math.round(secondsLeft)));
+    const now = this.ctx.currentTime;
+
+    // Ruhiger warmer Grundton (G4) für 10..4, sanfter musikalischer Anstieg bei 3, 2, 1
+    let freq = 392.0; // G4
+    let amp = 0.068;
+    if (sec === 3) {
+      freq = 440.0; // A4
+      amp = 0.08;
+    } else if (sec === 2) {
+      freq = 493.88; // B4
+      amp = 0.09;
+    } else if (sec === 1) {
+      freq = 523.25; // C5
+      amp = 0.105;
+    }
+
+    // Haupt-Sinus (warm & samtig) + sehr zarter Oktav-Oberton
+    this._playTone(freq, 'sine', amp, now, 0.018, 0.28);
+    this._playTone(freq * 2, 'sine', amp * 0.16, now, 0.014, 0.14);
+  }
+
   /** Zartes Entzünden-Geräusch (Kerze & Zündschnur). */
   playLightCandle() {
     this.unlock();

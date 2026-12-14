@@ -239,6 +239,7 @@ test('IceCubePhysics: Eiswürfel schmilzt monoton bis 00:00 während Pfütze & R
     let prevScale = ice.cubeScale;
     let prevPuddle = ice.puddleFraction;
     let sawRipples = false;
+    let midAspect = 1;
 
     while (elapsed < durationMs) {
       elapsed = Math.min(durationMs, elapsed + stepMs);
@@ -247,9 +248,14 @@ test('IceCubePhysics: Eiswürfel schmilzt monoton bis 00:00 während Pfütze & R
       assert.ok(ice.puddleFraction >= prevPuddle - 1e-9, 'Pfütze darf nicht wieder schrumpfen');
       prevScale = ice.cubeScale;
       prevPuddle = ice.puddleFraction;
+      if (Math.abs(elapsed - durationMs * 0.65) < stepMs) {
+        midAspect = ice.aspectRatio;
+      }
       if (ice.ripples.length > 0) sawRipples = true;
     }
 
+    assert.ok(midAspect < 0.85, `Eiswürfel muss beim Schmelzen sichtbar abflachen/Form ändern, aspectRatio=${midAspect}`);
+    assert.equal(ice.frostCoreOpacity, 0, 'Frostkern muss am Ende komplett aufgelöst sein');
     assert.equal(ice.melted, true);
     assert.equal(ice.cubeScale, 0);
     assert.equal(ice.puddleFraction, 1.0);

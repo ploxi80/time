@@ -1,8 +1,9 @@
 /**
- * Modus 4: Schmelzender Eiswürfel & sich ausbreitende Wasserpfütze
- * - Kristallklarer 3D-Eiswürfel mit inneren Luftbläschen, feinen Kristallrissen & Kanten-Abrundung
- * - Exakt synchrones Schrumpfen bis 00:00, während darunter eine spiegelnde Wasserpfütze wächst
- * - Ablaufende Schmelztropfen erzeugen konzentrische Wellenringe (Ripples) + kühler Nebel
+ * Modus 4 (v2): Fotorealistischer schmelzender Eiswürfel & spiegelnde Wasserpfütze
+ * - Eine einzige nahtlose, organische 3D-Eis-Silhouette (keine zusammengesetzten Teil-Polygone!)
+ * - Echte Formveränderung beim Schmelzen: kantiger Eiswürfel -> asymmetrisch abgerundeter Block
+ *   -> glänzendes rundes Eis-Kissen -> dünner kristallklarer Eissplitter bei 00:00
+ * - Frostiger Luftblasen-Kern löst sich langsam auf; Schmelztropfen erzeugen Wellenringe auf der Pfütze
  */
 
 function createRng(seed = 0x1ce02026) {
@@ -16,7 +17,7 @@ function createRng(seed = 0x1ce02026) {
 }
 
 /**
- * Headless-fähige Physik-Engine für Schmelzvolumen, Pfützenwachstum, Tropfen & Wellenringe.
+ * Headless-fähige Physik-Engine für Schmelzvolumen, Form-Morphing, Pfütze, Tropfen & Ripples.
  */
 export class IceCubePhysics {
   constructor(seed = 20261214) {
@@ -28,28 +29,29 @@ export class IceCubePhysics {
   }
 
   _initInternalCrystalFeatures() {
-    // Eingefrorene Luftbläschen im Kern des Eiswürfels
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 28; i++) {
+      // Mehr Bläschen im frostigen Kern als am klaren Rand
+      const rDist = Math.pow(this.rng(), 1.35) * 0.42;
+      const ang = this.rng() * Math.PI * 2;
       this.bubbles.push({
-        x: (this.rng() - 0.5) * 0.68,
-        y: (this.rng() - 0.5) * 0.64,
-        r: 0.015 + this.rng() * 0.036,
-        alpha: 0.25 + this.rng() * 0.42,
+        x: Math.cos(ang) * rDist,
+        y: Math.sin(ang) * rDist * 0.85,
+        r: 0.012 + this.rng() * 0.032,
+        alpha: 0.28 + this.rng() * 0.44,
       });
     }
-    // Feine innere Kristall-Bruchlinien
-    for (let i = 0; i < 6; i++) {
-      const x0 = (this.rng() - 0.5) * 0.55;
-      const y0 = (this.rng() - 0.5) * 0.5;
+    for (let i = 0; i < 5; i++) {
+      const x0 = (this.rng() - 0.5) * 0.46;
+      const y0 = (this.rng() - 0.5) * 0.4;
       const ang = this.rng() * Math.PI * 2;
-      const len = 0.14 + this.rng() * 0.22;
+      const len = 0.14 + this.rng() * 0.2;
       this.cracks.push({
         x0,
         y0,
         x1: x0 + Math.cos(ang) * len,
         y1: y0 + Math.sin(ang) * len,
-        xm: x0 + Math.cos(ang + 0.25) * len * 0.5,
-        ym: y0 + Math.sin(ang + 0.25) * len * 0.5,
+        xm: x0 + Math.cos(ang + 0.3) * len * 0.5,
+        ym: y0 + Math.sin(ang + 0.3) * len * 0.5,
       });
     }
   }
@@ -57,9 +59,13 @@ export class IceCubePhysics {
   reset() {
     this.time = 0;
     this.progress = 0;
-    this.cubeScale = 1.0;       // 1.0 -> exakt 0.0 bei 00:00
-    this.meltRoundness = 0.12;  // Kanten werden beim Schmelzen weicher & runder
-    this.puddleFraction = 0.05; // 0.05 -> 1.0 (ausgebreitete Pfütze bei 00:00)
+    this.cubeScale = 1.0;        // Gesamtmaß [1 -> 0]
+    this.widthScale = 1.0;       // Breite schmilzt etwas langsamer als Höhe
+    this.heightScale = 1.0;      // Höhe schmilzt stärker -> Würfel flacht realistisch ab!
+    this.aspectRatio = 1.0;      // heightScale / widthScale (1.0 -> ~0.42)
+    this.meltRoundness = 0.14;   // Weichheit der Kanten [0.14 -> 0.50]
+    this.frostCoreOpacity = 1.0; // Weißer Frostkern klärt sich beim Schmelzen auf
+    this.puddleFraction = 0.06;  // [0.06 -> 1.0]
     this.melted = false;
 
     this.drops = [];
@@ -77,75 +83,82 @@ export class IceCubePhysics {
     const progress = Math.max(0, Math.min(1, elapsedMs / safeDur));
     this.progress = progress;
 
-    // 1. Exakte 3D-Massen-Synchronisation:
-    //    Eiswürfel-Volumen V ~ (1 - progress) -> Kantenlänge ~ (1 - progress)^0.38
-    //    So bleibt er bis kurz vor Schluss schön plastisch und verschwindet exakt bei 00:00!
+    // 1. Realistische Schmelz-Formveränderung (nicht nur proportionales Schrumpfen!):
+    //    - Anfang: kompakter 3D-Eiswürfel (width ~1.0, height ~1.0)
+    //    - Mitte: rundet oben stark ab, wird sichtbar flacher & weicher (Kissen-Form)
+    //    - Ende: dünner glitzernder Eissplitter, exakt 0 bei 00:00
     if (progress >= 1.0) {
       if (!this.melted) {
         this.melted = true;
-        // Letzter feiner Wellenring beim vollständigen Auflösen
-        this.ripples.push({ x: 0, y: 0, radius: 0.04, maxRadius: 0.92, age: 0, maxAge: 1.9 });
+        this.ripples.push({ x: 0, y: 0, radius: 0.04, maxRadius: 0.94, age: 0, maxAge: 2.0 });
       }
       this.cubeScale = 0;
+      this.widthScale = 0;
+      this.heightScale = 0;
+      this.aspectRatio = 0.4;
       this.meltRoundness = 0.5;
+      this.frostCoreOpacity = 0;
       this.puddleFraction = 1.0;
     } else {
       this.melted = false;
       const rem = 1 - progress;
-      this.cubeScale = Math.pow(rem, 0.42);
-      this.meltRoundness = 0.12 + 0.38 * Math.pow(progress, 0.7);
-      // Pfütze breitet sich kontinuierlich und monoton unter dem Würfel aus
-      this.puddleFraction = Math.min(1, 0.06 + 0.94 * Math.pow(progress, 0.56));
+      this.widthScale = Math.pow(rem, 0.36);
+      this.heightScale = Math.pow(rem, 0.58);
+      this.cubeScale = Math.pow(rem, 0.44);
+      this.aspectRatio = this.widthScale > 0.001 ? this.heightScale / this.widthScale : 0.4;
+      this.meltRoundness = 0.14 + 0.36 * Math.pow(progress, 0.65);
+      // Frostiger Luftkern im Inneren verschwindet ab ~75% -> Rest wird glasklar!
+      this.frostCoreOpacity = Math.max(0, 1 - progress * 1.32);
+      this.puddleFraction = Math.min(1, 0.06 + 0.94 * Math.pow(progress, 0.54));
     }
 
-    // 2. Ablaufende Schmelztropfen (skaliert mit Laufzeit für immer lebendiges Schmelzen)
-    if (isRunning && !this.melted && this.cubeScale > 0.12) {
-      const rate = Math.min(2.6, Math.max(0.7, 14_000 / safeDur));
+    // 2. Ablaufende Schmelzwasser-Tropfen & kühler Kondensationsnebel
+    if (isRunning && !this.melted && this.cubeScale > 0.1) {
+      const rate = Math.min(2.6, Math.max(0.75, 14_000 / safeDur));
       this._dropAcc += dt * rate;
       if (this._dropAcc >= 1) {
         this._dropAcc -= 1;
         if (this.drops.length < 10) {
           this.drops.push({
-            xNorm: (this.rng() - 0.5) * 0.84, // relativ zur aktuellen Würfelbreite
-            yFrac: 0.15 + this.rng() * 0.35,  // gleitet von 0..1 die Eiswand hinunter
-            vy: 0.25 + this.rng() * 0.2,
-            size: 2.2 + this.rng() * 1.6,
+            xNorm: (this.rng() - 0.5) * 0.78,
+            yFrac: 0.18 + this.rng() * 0.32,
+            vy: 0.24 + this.rng() * 0.2,
+            size: 2.1 + this.rng() * 1.5,
           });
         }
       }
 
-      // Kühler Kondensationsnebel (solange der Würfel noch groß & kalt ist)
-      if (progress < 0.78) {
-        this._mistAcc += dt * 4.5 * this.cubeScale;
+      if (progress < 0.72) {
+        this._mistAcc += dt * 4.2 * this.cubeScale;
         if (this._mistAcc >= 1) {
           this._mistAcc -= 1;
-          if (this.mist.length < 18) {
+          if (this.mist.length < 16) {
             this.mist.push({
-              x: (this.rng() - 0.5) * 0.95 * this.cubeScale,
-              y: -(0.3 + this.rng() * 0.6) * this.cubeScale,
+              x: (this.rng() - 0.5) * 0.88 * this.widthScale,
+              y: -(0.22 + this.rng() * 0.58) * this.heightScale,
               vx: (this.rng() - 0.5) * 14,
-              vy: 12 + this.rng() * 12, // Kalter Nebel sinkt sanft nach unten!
+              vy: 12 + this.rng() * 12,
               radius: 10 + this.rng() * 14,
               age: 0,
-              maxAge: 1.6 + this.rng() * 1.1,
+              maxAge: 1.5 + this.rng() * 1.0,
             });
           }
         }
       }
     }
 
-    // Tropfen bewegen -> bei Ankunft an der Basis Wellenring (Ripple) auslösen!
+    // Tropfen gleiten bis zur Pfütze & lösen Wellenringe (Ripples) aus
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
-      d.vy += 1.5 * dt;
+      d.vy += 1.45 * dt;
       d.yFrac += d.vy * dt;
       if (d.yFrac >= 1.0) {
         if (this.ripples.length < 12) {
           this.ripples.push({
-            x: d.xNorm * this.cubeScale * 0.42,
+            x: d.xNorm * this.widthScale * 0.44,
             y: (this.rng() - 0.5) * 0.12,
             radius: 0.04,
-            maxRadius: 0.45 + this.rng() * 0.45,
+            maxRadius: 0.44 + this.rng() * 0.46,
             age: 0,
             maxAge: 1.3 + this.rng() * 0.7,
           });
@@ -154,7 +167,6 @@ export class IceCubePhysics {
       }
     }
 
-    // Wellenringe auf der Pfütze ausdehnen
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const r = this.ripples[i];
       r.age += dt;
@@ -166,7 +178,6 @@ export class IceCubePhysics {
       r.radius = 0.04 + (r.maxRadius - 0.04) * (1 - Math.pow(1 - k, 2.2));
     }
 
-    // Kühler Nebel
     for (let i = this.mist.length - 1; i >= 0; i--) {
       const m = this.mist[i];
       m.age += dt;
@@ -182,7 +193,7 @@ export class IceCubePhysics {
 }
 
 /**
- * Hochdetail-Canvas-Renderer für den schmelzenden 3D-Eiswürfel & spiegelnde Wasserpfütze.
+ * Nahtloser 3D-Canvas-Renderer (v2) für den organisch schmelzenden Eiswürfel.
  */
 export class IceCubeScene {
   constructor() {
@@ -194,7 +205,8 @@ export class IceCubeScene {
     this.layout = {
       cx: 0,
       surfaceY: 0,
-      maxCubeSize: 0,
+      maxW: 0,
+      maxH: 0,
       maxPuddleRx: 0,
       maxPuddleRy: 0,
     };
@@ -209,15 +221,16 @@ export class IceCubeScene {
     const safeBottom = Math.max(138, height * 0.185);
     const availH = Math.max(220, height - safeTop - safeBottom);
 
-    const maxCubeSize = Math.min(width * 0.36, availH * 0.38, 152);
-    const surfaceY = safeTop + availH * 0.68;
-    const maxPuddleRx = Math.min(width * 0.44, maxCubeSize * 1.48);
+    const maxSize = Math.min(width * 0.42, availH * 0.4, 168);
+    const surfaceY = safeTop + availH * 0.67;
+    const maxPuddleRx = Math.min(width * 0.45, maxSize * 1.48);
     const maxPuddleRy = maxPuddleRx * 0.34;
 
     this.layout = {
       cx: width * 0.5,
       surfaceY,
-      maxCubeSize,
+      maxW: maxSize,
+      maxH: maxSize * 0.94,
       maxPuddleRx,
       maxPuddleRy,
     };
@@ -238,36 +251,36 @@ export class IceCubeScene {
 
   render(ctx) {
     const p = this.physics;
-    const { cx, surfaceY, maxCubeSize, maxPuddleRx, maxPuddleRy } = this.layout;
-    const cubeSize = maxCubeSize * p.cubeScale;
+    const { cx, surfaceY, maxW, maxH, maxPuddleRx, maxPuddleRy } = this.layout;
+    const curW = maxW * p.widthScale;
+    const curH = maxH * p.heightScale;
 
     // 1. Kühle arktische OLED-Atmosphäre
-    const bgGlow = ctx.createRadialGradient(cx, surfaceY - cubeSize * 0.35, 10, cx, surfaceY, this.width * 0.82);
-    bgGlow.addColorStop(0, 'rgba(110, 206, 245, 0.12)');
-    bgGlow.addColorStop(0.45, 'rgba(34, 92, 138, 0.045)');
+    const bgGlow = ctx.createRadialGradient(cx, surfaceY - curH * 0.35, 10, cx, surfaceY, this.width * 0.85);
+    bgGlow.addColorStop(0, 'rgba(116, 212, 248, 0.13)');
+    bgGlow.addColorStop(0.45, 'rgba(32, 96, 146, 0.048)');
     bgGlow.addColorStop(1, 'rgba(5, 5, 7, 0)');
     ctx.fillStyle = bgGlow;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // 2. Organische, sich ausbreitende Wasserpfütze mit Wellenringen & Spiegelung
+    // 2. Organische, spiegelnde Wasserpfütze darunter
     const puddleRx = maxPuddleRx * (0.28 + 0.72 * p.puddleFraction);
     const puddleRy = maxPuddleRy * (0.28 + 0.72 * p.puddleFraction);
-    this._renderPuddle(ctx, cx, surfaceY, puddleRx, puddleRy, cubeSize);
+    this._renderPuddle(ctx, cx, surfaceY, puddleRx, puddleRy, curW, curH);
 
-    // 3. Zarter kalter Kondensationsnebel (hinter/um den Würfel)
-    this._renderMist(ctx, cx, surfaceY, maxCubeSize);
+    // 3. Zarter kalter Kondensationsnebel
+    this._renderMist(ctx, cx, surfaceY, maxW);
 
-    // 4. Kristallklarer 3D-Eiswürfel (schrumpft und rundet sich ab bis 00:00)
-    if (cubeSize > 1.5) {
-      this._renderIceCube(ctx, cx, surfaceY, cubeSize, p.meltRoundness);
+    // 4. Einziger, nahtloser, organisch schmelzender 3D-Eiswürfel
+    if (curW > 2.5 && curH > 1.8) {
+      this._renderUnifiedIceCube(ctx, cx, surfaceY, curW, curH, p.progress);
     }
   }
 
-  _renderPuddle(ctx, cx, surfaceY, rx, ry, cubeSize) {
+  _renderPuddle(ctx, cx, surfaceY, rx, ry, curW, curH) {
     const p = this.physics;
 
     ctx.save();
-    // Organisch gelappte Pfützen-Kontur
     ctx.beginPath();
     const segs = 56;
     for (let i = 0; i <= segs; i++) {
@@ -284,7 +297,6 @@ export class IceCubeScene {
     }
     ctx.closePath();
 
-    // Tiefer, klarer Wasser-Verlauf
     const waterGrad = ctx.createRadialGradient(
       cx - rx * 0.15,
       surfaceY - ry * 0.18,
@@ -293,40 +305,39 @@ export class IceCubeScene {
       surfaceY,
       rx * 1.08
     );
-    waterGrad.addColorStop(0, 'rgba(135, 224, 255, 0.34)');
-    waterGrad.addColorStop(0.48, 'rgba(62, 162, 212, 0.24)');
-    waterGrad.addColorStop(0.84, 'rgba(28, 92, 138, 0.22)');
-    waterGrad.addColorStop(1, 'rgba(140, 224, 255, 0.32)');
+    waterGrad.addColorStop(0, 'rgba(138, 226, 255, 0.35)');
+    waterGrad.addColorStop(0.48, 'rgba(62, 162, 212, 0.25)');
+    waterGrad.addColorStop(0.84, 'rgba(26, 90, 136, 0.22)');
+    waterGrad.addColorStop(1, 'rgba(148, 228, 255, 0.34)');
     ctx.fillStyle = waterGrad;
     ctx.fill();
 
-    // Innerhalb der Pfütze: Eiswürfel-Spiegelung, Kontaktschatten & Ripple-Wellen
     ctx.save();
     ctx.clip();
 
-    // Zarte Spiegelung des Eiswürfels im Wasser
-    if (cubeSize > 3) {
-      const reflGrad = ctx.createLinearGradient(0, surfaceY - 4, 0, surfaceY + cubeSize * 0.52);
-      reflGrad.addColorStop(0, 'rgba(195, 242, 255, 0.26)');
-      reflGrad.addColorStop(0.55, 'rgba(115, 205, 242, 0.1)');
+    if (curW > 4) {
+      // Sanfte Spiegelung des Eiswürfels im Wasser
+      const reflGrad = ctx.createLinearGradient(0, surfaceY - 2, 0, surfaceY + curH * 0.55);
+      reflGrad.addColorStop(0, 'rgba(205, 246, 255, 0.3)');
+      reflGrad.addColorStop(0.55, 'rgba(115, 208, 245, 0.11)');
       reflGrad.addColorStop(1, 'rgba(80, 175, 220, 0)');
       ctx.fillStyle = reflGrad;
       ctx.beginPath();
-      ctx.ellipse(cx, surfaceY + cubeSize * 0.16, cubeSize * 0.56, cubeSize * 0.26, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, surfaceY + curH * 0.16, curW * 0.56, Math.max(4, curH * 0.24), 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Weicher Kontaktschatten direkt unter der Eisbasis
-      const contact = ctx.createRadialGradient(cx, surfaceY, 2, cx, surfaceY, cubeSize * 0.68);
-      contact.addColorStop(0, 'rgba(6, 22, 36, 0.52)');
-      contact.addColorStop(0.7, 'rgba(8, 30, 48, 0.18)');
+      // Kontaktschatten direkt unter dem Eis
+      const contact = ctx.createRadialGradient(cx, surfaceY + 1, 2, cx, surfaceY + 1, curW * 0.58);
+      contact.addColorStop(0, 'rgba(5, 22, 36, 0.52)');
+      contact.addColorStop(0.72, 'rgba(8, 30, 48, 0.16)');
       contact.addColorStop(1, 'rgba(8, 30, 48, 0)');
       ctx.fillStyle = contact;
       ctx.beginPath();
-      ctx.ellipse(cx, surfaceY, cubeSize * 0.68, cubeSize * 0.24, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, surfaceY + 1, curW * 0.58, Math.max(4, curW * 0.18), 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Konzentrische Wasser-Wellenringe (Ripples)
+    // Konzentrische Wellenringe (Ripples)
     for (let i = 0; i < p.ripples.length; i++) {
       const r = p.ripples[i];
       const alpha = Math.pow(1 - r.age / r.maxAge, 1.5) * 0.55;
@@ -346,186 +357,239 @@ export class IceCubeScene {
       ctx.stroke();
     }
 
-    // Glanzlicht-Bogen auf der Pfützenoberfläche
     ctx.strokeStyle = 'rgba(232, 250, 255, 0.34)';
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.3;
     ctx.beginPath();
     ctx.ellipse(cx, surfaceY, rx * 0.94, ry * 0.92, 0, Math.PI * 0.12, Math.PI * 0.85);
     ctx.stroke();
 
     ctx.restore();
 
-    // Heller Fresnel-Meniskus-Rand der Pfütze
     ctx.strokeStyle = 'rgba(186, 238, 255, 0.36)';
     ctx.lineWidth = 1.15;
     ctx.stroke();
-
     ctx.restore();
   }
 
-  _renderIceCube(ctx, cx, surfaceY, size, roundness) {
-    const p = this.physics;
-    // Leichte 3D-Perspektive: breite Vorderseite + sichtbare Oberseite + schmale rechte Flanke
-    const w = size * 0.92;
-    const h = size * (0.86 - p.progress * 0.16); // schmilzt auch leicht flacher
-    const depthX = size * 0.28;
-    const depthY = size * 0.22;
-    const r = Math.min(w, h) * roundness;
+  /**
+   * Zeichnet eine EINZIGE, nahtlose, organisch schmelzende Außen-Silhouette des Eiswürfels:
+   * - progress=0: definierter, leicht abgerundeter 3D-Eiswürfel mit leicht eingezogener Oberdelle
+   * - progress=0.5: deutlich abgerundeter, asymmetrisch angeschmolzener Eisblock (oben schmaler)
+   * - progress=0.85+: flaches, weiches, glänzendes Eis-Kissen / Splitter
+   */
+  _traceUnifiedIceContour(ctx, cx, surfaceY, w, h, progress) {
+    const hw = w * 0.5;
+    const baseY = surfaceY + h * 0.05;
+    const topY = baseY - h;
 
-    const frontX = cx - w * 0.5 - depthX * 0.32;
-    const frontY = surfaceY - h + size * 0.04;
+    // Organisches Morphing:
+    // - Oben schmilzt der Würfel schmaler (topTaper) und runder als unten im kalten Wasser!
+    // - Rechte Schulter schmilzt leicht asymmetrisch schneller als links (natürliches Abschmelzen!)
+    const melt = Math.pow(progress, 0.72);
+    const topTaper = 0.06 + melt * 0.24; // oben zieht er sich kuppelförmig zusammen
+    const asymDrop = Math.sin(progress * Math.PI) * h * 0.13; // organische Asymmetrie rechts
+    const topDip = (1 - melt) * h * 0.045 - melt * h * 0.12; // erst kleine Gefrier-Delle, dann runde Kuppel!
+    const sideBulge = hw * (0.04 + melt * 0.08);
+    const baseCurve = Math.min(h * 0.18, hw * 0.14);
+
+    const tlX = cx - hw * (1 - topTaper);
+    const tlY = topY + melt * h * 0.08;
+    const trX = cx + hw * (1 - topTaper * 1.12);
+    const trY = topY + melt * h * 0.12 + asymDrop;
+
+    const blX = cx - hw;
+    const brX = cx + hw;
+
+    ctx.beginPath();
+    // Start unten links (weich abgerundete Bodenkante im Wasser)
+    ctx.moveTo(blX + hw * 0.22, baseY + baseCurve * 0.35);
+
+    // Linke Außenwand hoch zur linken oberen Schulter
+    ctx.bezierCurveTo(
+      blX - sideBulge * 0.4,
+      baseY,
+      blX - sideBulge,
+      baseY - h * 0.52,
+      tlX,
+      tlY
+    );
+
+    // Obere Kontur (erst leichte Gefrier-Mulde, später geschmolzene organische Kuppel!)
+    ctx.bezierCurveTo(
+      cx - hw * 0.34,
+      tlY + topDip,
+      cx + hw * 0.28,
+      trY + topDip * 0.8,
+      trX,
+      trY
+    );
+
+    // Rechte Außenwand hinunter zur rechten Bodenkante
+    ctx.bezierCurveTo(
+      brX + sideBulge * 0.9,
+      baseY - h * 0.48 + asymDrop * 0.3,
+      brX + sideBulge * 0.35,
+      baseY,
+      brX - hw * 0.22,
+      baseY + baseCurve * 0.35
+    );
+
+    // Sanft gebogene nasse Unterkante (sitzt harmonisch in der Pfütze)
+    ctx.quadraticCurveTo(cx, baseY + baseCurve * 0.85, blX + hw * 0.22, baseY + baseCurve * 0.35);
+    ctx.closePath();
+  }
+
+  _renderUnifiedIceCube(ctx, cx, surfaceY, w, h, progress) {
+    const p = this.physics;
+    const hw = w * 0.5;
+    const baseY = surfaceY + h * 0.05;
+    const topY = baseY - h;
 
     ctx.save();
 
-    // 1. Rechte 3D-Seitenfläche (tieferes arktisches Blau-Cyan)
-    ctx.beginPath();
-    ctx.moveTo(frontX + w - r * 0.25, frontY + r * 0.25);
-    ctx.lineTo(frontX + w + depthX - r * 0.3, frontY - depthY + r * 0.25);
-    ctx.quadraticCurveTo(frontX + w + depthX, frontY - depthY + r * 0.5, frontX + w + depthX, frontY - depthY + h * 0.25);
-    ctx.lineTo(frontX + w + depthX, frontY - depthY + h - r * 0.4);
-    ctx.quadraticCurveTo(frontX + w + depthX, frontY - depthY + h, frontX + w + depthX - r * 0.4, frontY - depthY + h + r * 0.15);
-    ctx.lineTo(frontX + w - r * 0.2, frontY + h - r * 0.1);
-    ctx.closePath();
+    // 1. Einheitlicher äußerer Eis-Körper (alles weitere wird exakt hierauf geclippt!)
+    this._traceUnifiedIceContour(ctx, cx, surfaceY, w, h, progress);
 
-    const sideGrad = ctx.createLinearGradient(frontX + w, frontY - depthY, frontX + w + depthX, frontY + h);
-    sideGrad.addColorStop(0, 'rgba(128, 214, 245, 0.62)');
-    sideGrad.addColorStop(0.55, 'rgba(54, 146, 198, 0.58)');
-    sideGrad.addColorStop(1, 'rgba(26, 86, 134, 0.72)');
-    ctx.fillStyle = sideGrad;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(218, 248, 255, 0.34)';
-    ctx.lineWidth = 1.1;
-    ctx.stroke();
-
-    // 2. Obere 3D-Deckfläche (helles, lichtfangendes Eis-Weiß-Cyan)
-    ctx.beginPath();
-    ctx.moveTo(frontX + r * 0.4, frontY + r * 0.12);
-    ctx.lineTo(frontX + depthX + r * 0.35, frontY - depthY);
-    ctx.lineTo(frontX + w + depthX - r * 0.45, frontY - depthY);
-    ctx.lineTo(frontX + w - r * 0.25, frontY + r * 0.2);
-    ctx.closePath();
-
-    const topGrad = ctx.createLinearGradient(frontX, frontY - depthY, frontX + w + depthX, frontY + r);
-    topGrad.addColorStop(0, 'rgba(244, 253, 255, 0.84)');
-    topGrad.addColorStop(0.5, 'rgba(182, 236, 255, 0.72)');
-    topGrad.addColorStop(1, 'rgba(122, 210, 244, 0.62)');
-    ctx.fillStyle = topGrad;
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.56)';
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
-
-    // 3. Vorderfläche (kristallklar mit abgerundeten Schmelzkanten)
-    ctx.beginPath();
-    ctx.roundRect(frontX, frontY, w, h, r);
-    const frontGrad = ctx.createLinearGradient(frontX, frontY, frontX + w, frontY + h);
-    frontGrad.addColorStop(0, 'rgba(226, 250, 255, 0.68)');
-    frontGrad.addColorStop(0.32, 'rgba(148, 224, 252, 0.48)');
-    frontGrad.addColorStop(0.7, 'rgba(72, 168, 216, 0.52)');
-    frontGrad.addColorStop(1, 'rgba(42, 122, 174, 0.66)');
-    ctx.fillStyle = frontGrad;
+    // Transluzenter arktischer Glas-Eis-Grundkörper
+    const bodyGrad = ctx.createLinearGradient(cx - hw, topY, cx + hw, baseY);
+    bodyGrad.addColorStop(0, 'rgba(226, 250, 255, 0.78)');
+    bodyGrad.addColorStop(0.28, 'rgba(148, 224, 252, 0.54)');
+    bodyGrad.addColorStop(0.68, 'rgba(66, 162, 214, 0.56)');
+    bodyGrad.addColorStop(1, 'rgba(28, 96, 148, 0.72)');
+    ctx.fillStyle = bodyGrad;
     ctx.fill();
 
-    // Innere Eis-Details (eingefrorene Bläschen, Kristallrisse & Kern-Frost)
     ctx.save();
     ctx.clip();
 
-    // Frostiger weißer Innenkern (typisch für echte Eiswürfel!)
-    const coreGrad = ctx.createRadialGradient(
-      frontX + w * 0.48,
-      frontY + h * 0.48,
-      w * 0.04,
-      frontX + w * 0.48,
-      frontY + h * 0.48,
-      w * 0.42
-    );
-    coreGrad.addColorStop(0, 'rgba(240, 252, 255, 0.42)');
-    coreGrad.addColorStop(0.55, 'rgba(195, 238, 255, 0.16)');
-    coreGrad.addColorStop(1, 'rgba(160, 224, 250, 0)');
-    ctx.fillStyle = coreGrad;
-    ctx.fillRect(frontX, frontY, w, h);
+    // 2. Nahtlose 3D-Oberflächen-Facette (verleiht echte Würfel-Tiefe ohne getrennte Kanten!)
+    const facetVisibility = Math.max(0.18, 1 - progress * 0.72);
+    const topFacetH = h * (0.28 + progress * 0.1);
+    const topFacetGrad = ctx.createLinearGradient(cx - hw * 0.4, topY, cx + hw * 0.2, topY + topFacetH * 1.15);
+    topFacetGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.56 * facetVisibility).toFixed(3)})`);
+    topFacetGrad.addColorStop(0.55, `rgba(210, 245, 255, ${(0.24 * facetVisibility).toFixed(3)})`);
+    topFacetGrad.addColorStop(1, 'rgba(140, 220, 250, 0)');
+    ctx.fillStyle = topFacetGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx - hw * 0.04, topY + topFacetH * 0.46, hw * 0.88, topFacetH * 0.62, -0.06, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Eingefrorene Luftbläschen
+    // 3. Nahtlose rechte 3D-Schattierungsflanke (sanfte interne Tiefenbrechung)
+    const rightShade = ctx.createLinearGradient(cx + hw * 0.12, 0, cx + hw * 1.05, 0);
+    rightShade.addColorStop(0, 'rgba(18, 72, 118, 0)');
+    rightShade.addColorStop(0.52, `rgba(22, 86, 138, ${(0.32 * facetVisibility + 0.14).toFixed(3)})`);
+    rightShade.addColorStop(1, 'rgba(10, 46, 82, 0.52)');
+    ctx.fillStyle = rightShade;
+    ctx.fillRect(cx, topY - 10, hw * 1.2, h + 30);
+
+    // 4. Frostig-weißer Innenkern aus eingeschlossener Luft (klärt sich beim Schmelzen auf!)
+    if (p.frostCoreOpacity > 0.02) {
+      const coreCx = cx - hw * 0.05;
+      const coreCy = topY + h * 0.52;
+      const coreR = Math.min(hw, h * 0.55) * (0.68 * p.frostCoreOpacity + 0.12);
+      const coreGrad = ctx.createRadialGradient(coreCx, coreCy, coreR * 0.08, coreCx, coreCy, coreR);
+      coreGrad.addColorStop(0, `rgba(246, 253, 255, ${(0.56 * p.frostCoreOpacity).toFixed(3)})`);
+      coreGrad.addColorStop(0.5, `rgba(204, 242, 255, ${(0.24 * p.frostCoreOpacity).toFixed(3)})`);
+      coreGrad.addColorStop(1, 'rgba(165, 226, 250, 0)');
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.ellipse(coreCx, coreCy, coreR * 1.12, coreR * 0.88, 0.12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 5. Eingefrorene Luftbläschen & feine innere Lichtbrechungs-Risse
     for (let i = 0; i < p.bubbles.length; i++) {
       const b = p.bubbles[i];
-      const bx = frontX + w * (0.5 + b.x);
-      const by = frontY + h * (0.5 + b.y);
-      const br = Math.max(0.7, b.r * size);
-      ctx.fillStyle = `rgba(245, 253, 255, ${b.alpha.toFixed(3)})`;
+      const bx = cx + b.x * w;
+      const by = topY + h * 0.54 + b.y * h;
+      const br = Math.max(0.65, b.r * Math.min(w, h));
+      ctx.fillStyle = `rgba(248, 254, 255, ${(b.alpha * (0.35 + p.frostCoreOpacity * 0.65)).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(bx, by, br, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Feine innere Kristall-Lichtbrechungen
-    ctx.strokeStyle = 'rgba(240, 252, 255, 0.28)';
+    ctx.strokeStyle = `rgba(242, 252, 255, ${(0.26 * (0.4 + p.frostCoreOpacity * 0.6)).toFixed(3)})`;
     ctx.lineWidth = 0.9;
     for (let i = 0; i < p.cracks.length; i++) {
       const c = p.cracks[i];
       ctx.beginPath();
-      ctx.moveTo(frontX + w * (0.5 + c.x0), frontY + h * (0.5 + c.y0));
+      ctx.moveTo(cx + c.x0 * w, topY + h * 0.52 + c.y0 * h);
       ctx.quadraticCurveTo(
-        frontX + w * (0.5 + c.xm),
-        frontY + h * (0.5 + c.ym),
-        frontX + w * (0.5 + c.x1),
-        frontY + h * (0.5 + c.y1)
+        cx + c.xm * w,
+        topY + h * 0.52 + c.ym * h,
+        cx + c.x1 * w,
+        topY + h * 0.52 + c.y1 * h
       );
       ctx.stroke();
     }
 
-    // Scharfer diagonaler Studio-Glanzstreifen auf der Vorderseite
-    const sheen = ctx.createLinearGradient(frontX, frontY, frontX + w * 0.65, frontY + h * 0.65);
-    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.42)');
-    sheen.addColorStop(0.28, 'rgba(255, 255, 255, 0.08)');
-    sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = sheen;
+    // 6. Helles internes Kaustik-Leuchten entlang der nassen Bodenkante (typisch für echtes Eis!)
+    const bottomCaustic = ctx.createLinearGradient(0, baseY - h * 0.24, 0, baseY + h * 0.12);
+    bottomCaustic.addColorStop(0, 'rgba(180, 242, 255, 0)');
+    bottomCaustic.addColorStop(0.65, 'rgba(195, 246, 255, 0.34)');
+    bottomCaustic.addColorStop(1, 'rgba(240, 252, 255, 0.52)');
+    ctx.fillStyle = bottomCaustic;
+    ctx.fillRect(cx - hw * 1.1, baseY - h * 0.24, w * 1.2, h * 0.4);
+
+    // 7. Scharfe feuchte Studio-Glanzlichter auf Schulter & linker Flanke
+    const leftSheen = ctx.createLinearGradient(cx - hw, topY, cx - hw * 0.15, topY + h * 0.65);
+    leftSheen.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+    leftSheen.addColorStop(0.32, 'rgba(255, 255, 255, 0.14)');
+    leftSheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = leftSheen;
     ctx.beginPath();
-    ctx.moveTo(frontX, frontY);
-    ctx.lineTo(frontX + w * 0.62, frontY);
-    ctx.lineTo(frontX + w * 0.18, frontY + h * 0.72);
-    ctx.lineTo(frontX, frontY + h * 0.55);
-    ctx.closePath();
+    ctx.ellipse(cx - hw * 0.48, topY + h * 0.24, hw * 0.26, h * 0.34, 0.28, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.restore();
-
-    // Knackige helle Eis-Kante vorne
-    ctx.strokeStyle = 'rgba(232, 251, 255, 0.62)';
-    ctx.lineWidth = 1.4;
+    // Knackiger kleiner weißer Wasser-Glanzpunkt oben links
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
     ctx.beginPath();
-    ctx.roundRect(frontX, frontY, w, h, r);
-    ctx.stroke();
+    ctx.ellipse(cx - hw * 0.44, topY + h * 0.18, Math.max(1.8, hw * 0.12), Math.max(1.2, h * 0.055), -0.32, 0, Math.PI * 2);
+    ctx.fill();
 
-    // 4. Ablaufende Schmelzwasser-Tropfen an der Eiswand
+    // 8. Ablaufende Schmelzwasser-Tropfen auf der glänzenden Eisfläche
     for (let i = 0; i < p.drops.length; i++) {
       const d = p.drops[i];
-      const dx = frontX + w * (0.5 + d.xNorm * 0.46);
-      const dy = frontY + h * d.yFrac;
+      const dx = cx + d.xNorm * hw * 0.85;
+      const dy = topY + h * d.yFrac;
       const dr = d.size * Math.max(0.55, p.cubeScale);
 
-      ctx.fillStyle = 'rgba(218, 248, 255, 0.85)';
+      ctx.fillStyle = 'rgba(222, 250, 255, 0.85)';
       ctx.beginPath();
-      ctx.ellipse(dx, dy, dr * 0.72, dr * 1.15, 0, 0, Math.PI * 2);
+      ctx.ellipse(dx, dy, dr * 0.7, dr * 1.15, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
       ctx.beginPath();
-      ctx.arc(dx - dr * 0.2, dy - dr * 0.3, dr * 0.28, 0, Math.PI * 2);
+      ctx.arc(dx - dr * 0.18, dy - dr * 0.28, dr * 0.26, 0, Math.PI * 2);
       ctx.fill();
     }
 
     ctx.restore();
+
+    // 9. Feiner kristallklarer Fresnel-Außenrand rund um die gesamte einheitliche Eisform
+    this._traceUnifiedIceContour(ctx, cx, surfaceY, w, h, progress);
+    const rimGrad = ctx.createLinearGradient(cx - hw, topY, cx + hw, baseY);
+    rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0.78)');
+    rimGrad.addColorStop(0.45, 'rgba(188, 240, 255, 0.42)');
+    rimGrad.addColorStop(1, 'rgba(224, 250, 255, 0.65)');
+    ctx.strokeStyle = rimGrad;
+    ctx.lineWidth = 1.45;
+    ctx.stroke();
+
+    ctx.restore();
   }
 
-  _renderMist(ctx, cx, surfaceY, maxCubeSize) {
+  _renderMist(ctx, cx, surfaceY, maxW) {
     const mist = this.physics.mist;
     for (let i = 0; i < mist.length; i++) {
       const m = mist[i];
       const life = m.age / m.maxAge;
       const alpha = Math.sin(life * Math.PI) * 0.12;
       if (alpha < 0.004) continue;
-      const mx = cx + m.x * maxCubeSize;
-      const my = surfaceY + m.y * maxCubeSize;
+      const mx = cx + m.x * maxW;
+      const my = surfaceY + m.y * maxW;
       const grad = ctx.createRadialGradient(mx, my, 1, mx, my, m.radius);
       grad.addColorStop(0, `rgba(205, 242, 255, ${alpha.toFixed(3)})`);
       grad.addColorStop(1, 'rgba(160, 220, 245, 0)');

@@ -157,21 +157,21 @@ export const TIMERS_REGISTRY = [
             <stop offset="0%" stop-color="#7cdbff" stop-opacity="0.32"/>
             <stop offset="100%" stop-color="#050507" stop-opacity="0"/>
           </radialGradient>
-          <linearGradient id="icFront" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#ddf8ff" stop-opacity="0.82"/>
-            <stop offset="55%" stop-color="#74cef2" stop-opacity="0.62"/>
-            <stop offset="100%" stop-color="#2b7da8" stop-opacity="0.76"/>
+          <linearGradient id="icBody" x1="15%" y1="0%" x2="88%" y2="100%">
+            <stop offset="0%" stop-color="#e4faff" stop-opacity="0.86"/>
+            <stop offset="40%" stop-color="#86d6f6" stop-opacity="0.62"/>
+            <stop offset="100%" stop-color="#226e9e" stop-opacity="0.78"/>
           </linearGradient>
         </defs>
         <circle cx="60" cy="76" r="54" fill="url(#icGlow)"/>
-        <ellipse cx="60" cy="112" rx="44" ry="13" fill="rgba(88,196,238,0.28)" stroke="rgba(186,238,255,0.45)" stroke-width="1.2"/>
-        <ellipse cx="60" cy="112" rx="28" ry="7.5" fill="none" stroke="rgba(225,250,255,0.4)" stroke-width="1"/>
-        <polygon points="34,54 50,40 90,40 74,54" fill="rgba(224,249,255,0.82)" stroke="rgba(255,255,255,0.6)" stroke-width="1.2"/>
-        <polygon points="74,54 90,40 90,88 74,104" fill="rgba(64,158,208,0.68)" stroke="rgba(210,245,255,0.38)" stroke-width="1.1"/>
-        <rect x="30" y="54" width="46" height="50" rx="9" fill="url(#icFront)" stroke="rgba(236,252,255,0.72)" stroke-width="1.4"/>
-        <circle cx="46" cy="76" r="2.6" fill="rgba(255,255,255,0.55)"/>
-        <circle cx="56" cy="84" r="1.8" fill="rgba(255,255,255,0.45)"/>
-        <path d="M36 62 L52 62 L40 82" fill="rgba(255,255,255,0.35)"/>
+        <ellipse cx="60" cy="111" rx="45" ry="13" fill="rgba(88,196,238,0.28)" stroke="rgba(186,238,255,0.45)" stroke-width="1.2"/>
+        <ellipse cx="60" cy="111" rx="28" ry="7.5" fill="none" stroke="rgba(225,250,255,0.4)" stroke-width="1"/>
+        <path d="M35 107 C28 103 26 72 33 50 C44 43 74 44 86 54 C93 74 91 102 84 107 Q60 113 35 107 Z" fill="url(#icBody)" stroke="rgba(236,252,255,0.74)" stroke-width="1.4"/>
+        <ellipse cx="58" cy="59" rx="22" ry="9" fill="rgba(255,255,255,0.34)"/>
+        <ellipse cx="58" cy="79" rx="14" ry="11" fill="rgba(242,253,255,0.34)"/>
+        <circle cx="52" cy="76" r="2.3" fill="rgba(255,255,255,0.65)"/>
+        <circle cx="63" cy="83" r="1.7" fill="rgba(255,255,255,0.52)"/>
+        <ellipse cx="43" cy="60" rx="5.5" ry="2.6" transform="rotate(-22 43 60)" fill="rgba(255,255,255,0.72)"/>
       </svg>
     `,
   },
@@ -189,25 +189,25 @@ export const TIMERS_REGISTRY = [
     previewSvg: `
       <svg viewBox="0 0 120 140" class="card-preview-svg" aria-hidden="true">
         <defs>
-          <radialGradient id="csGlow" cx="50%" cy="52%" r="52%">
-            <stop offset="0%" stop-color="#e59e4c" stop-opacity="0.26"/>
+          <radialGradient id="csGlow" cx="50%" cy="50%" r="54%">
+            <stop offset="0%" stop-color="#e59e4c" stop-opacity="0.28"/>
             <stop offset="100%" stop-color="#050507" stop-opacity="0"/>
           </radialGradient>
         </defs>
-        <circle cx="60" cy="72" r="54" fill="url(#csGlow)"/>
-        <rect x="12" y="38" width="96" height="64" rx="7" fill="#1e1c24" stroke="rgba(255,240,215,0.22)" stroke-width="1.4"/>
-        <rect x="20" y="45" width="80" height="40" rx="4" fill="#ecd9b8"/>
-        <rect x="20" y="57" width="80" height="5" fill="#cf7432"/>
-        <rect x="20" y="62" width="80" height="4" fill="#e6ab4c"/>
-        <rect x="20" y="66" width="80" height="19" fill="#23202a"/>
-        <rect x="28" y="60" width="64" height="20" rx="9" fill="#09090d" stroke="rgba(255,240,215,0.28)" stroke-width="1.1"/>
-        <circle cx="42" cy="70" r="12" fill="#2e1d14"/>
-        <circle cx="42" cy="70" r="5.5" fill="#efe6d8"/>
-        <circle cx="42" cy="70" r="2.8" fill="#09090d"/>
-        <circle cx="78" cy="70" r="8" fill="#2e1d14"/>
-        <circle cx="78" cy="70" r="5.5" fill="#efe6d8"/>
-        <circle cx="78" cy="70" r="2.8" fill="#09090d"/>
-        <path d="M34 102 L40 89 L80 89 L86 102 Z" fill="#17161d" stroke="rgba(255,240,215,0.16)" stroke-width="1"/>
+        <circle cx="60" cy="70" r="56" fill="url(#csGlow)"/>
+        <rect x="24" y="14" width="72" height="112" rx="8" fill="#1e1c24" stroke="rgba(255,240,215,0.22)" stroke-width="1.4"/>
+        <rect x="44" y="22" width="44" height="96" rx="4" fill="#ecd9b8"/>
+        <rect x="68" y="22" width="5" height="96" fill="#cf7432"/>
+        <rect x="64" y="22" width="4" height="96" fill="#e6ab4c"/>
+        <rect x="44" y="22" width="20" height="96" fill="#25222c"/>
+        <rect x="42" y="26" width="38" height="88" rx="18" fill="#322f3c" stroke="rgba(255,240,215,0.28)" stroke-width="1.2"/>
+        <circle cx="61" cy="48" r="15" fill="#7a4422" stroke="#c8824c" stroke-width="1.1"/>
+        <circle cx="61" cy="48" r="6" fill="#f5efe4"/>
+        <circle cx="61" cy="48" r="3" fill="#121118"/>
+        <circle cx="61" cy="92" r="10" fill="#7a4422" stroke="#c8824c" stroke-width="1.1"/>
+        <circle cx="61" cy="92" r="6" fill="#f5efe4"/>
+        <circle cx="61" cy="92" r="3" fill="#121118"/>
+        <path d="M24 38 L37 44 L37 96 L24 102 Z" fill="#17161d" stroke="rgba(255,240,215,0.16)" stroke-width="1"/>
       </svg>
     `,
   },

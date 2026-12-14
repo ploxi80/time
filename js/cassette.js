@@ -1,14 +1,15 @@
 /**
- * Modus 5: Retro-Musikkassette
- * - Exakte Magnetband-Flächenerhaltung (R²): linke Spule leert sich, rechte Spule füllt sich bis 00:00
- * - Physikalisch realistische Drehzahlen (ω = v / R): leerere Spule dreht spürbar schneller!
- * - Detailreiches Vintage-Gehäuse (Schrauben, Etikett mit dynamischer Spielzeit, Acrylfenster, Bandführung)
+ * Modus 5 (v2): Große Hochkant-Retro-Musikkassette
+ * - 90° hochkant ausgerichtet für maximale Größe & Detailreichtum auf Smartphones
+ * - 100 % kreisrunde Spulen (kein abschneidender Mittelkasten!) mit klarem Farbkontrast
+ * - Exakte Magnetband-Flächenerhaltung (R²): obere Spule leert sich, untere Spule füllt sich bis 00:00
+ * - Physikalisch echte Drehzahlen (ω = v / R): leerere Spule dreht spürbar schneller!
  */
 
 const R_HUB = 0.36; // Leerer weißer Spulenkern
 const R_MAX = 1.0;  // Voll gewickelte Spule
 const TAPE_AREA = R_MAX * R_MAX - R_HUB * R_HUB;
-const LINEAR_TAPE_SPEED = 1.65; // Optisch harmonische Bandgeschwindigkeit
+const LINEAR_TAPE_SPEED = 1.65;
 
 /**
  * Headless-fähige Physik-Engine für Spulenradien, Drehzahlen & mechanischen Auto-Stopp.
@@ -23,14 +24,15 @@ export class CassettePhysics {
     this.progress = 0;
     this.durationMs = 300_000;
 
+    // leftRadius = Abwickel-Spule (oben in Hochkant), rightRadius = Aufwickel-Spule (unten in Hochkant)
     this.leftRadius = R_MAX;
     this.rightRadius = R_HUB;
     this.leftAngle = 0;
-    this.rightAngle = 0.4;
+    this.rightAngle = 0.45;
     this.tapePhase = 0;
 
     this.finished = false;
-    this.stopRecoil = 0; // Kurzer mechanischer Rückstoß beim Auto-Stopp bei 00:00
+    this.stopRecoil = 0;
     this.isRunning = false;
   }
 
@@ -43,11 +45,11 @@ export class CassettePhysics {
     const progress = Math.max(0, Math.min(1, elapsedMs / this.durationMs));
     this.progress = progress;
 
-    // 1. Exakte Flächenerhaltung des Magnetbands: R_left² + R_right² = R_max² + R_hub² = const!
+    // 1. Exakte Flächenerhaltung des Magnetbands: R_left² + R_right² = const
     this.leftRadius = Math.sqrt(R_HUB * R_HUB + (1 - progress) * TAPE_AREA);
     this.rightRadius = Math.sqrt(R_HUB * R_HUB + progress * TAPE_AREA);
 
-    // 2. Physikalisch echte Winkelgeschwindigkeiten (ω = v / R -> leere Spule dreht schneller!)
+    // 2. Physikalisch echte Drehzahlen (ω = v / R -> leerere Spule dreht spürbar schneller!)
     if (progress >= 1.0) {
       if (!this.finished) {
         this.finished = true;
@@ -67,7 +69,7 @@ export class CassettePhysics {
 }
 
 /**
- * Hochdetail-Canvas-Renderer für die Retro-Audiokassette im OLED-Look.
+ * Hochdetail-Canvas-Renderer (v2) für die große Hochkant-Musikkassette im OLED-Look.
  */
 export class CassetteScene {
   constructor() {
@@ -89,13 +91,13 @@ export class CassetteScene {
     this.height = height;
     this.dpr = dpr;
 
-    const safeTop = Math.max(132, height * 0.18);
-    const safeBottom = Math.max(132, height * 0.18);
-    const availH = Math.max(200, height - safeTop - safeBottom);
+    const safeTop = Math.max(114, height * 0.155);
+    const safeBottom = Math.max(122, height * 0.165);
+    const availH = Math.max(260, height - safeTop - safeBottom);
 
-    // Klassisches Kassetten-Seitenverhältnis (~1.58 : 1), groß & gestochen scharf zentriert
-    const cassW = Math.min(width * 0.9, availH * 1.4, 380);
-    const cassH = cassW / 1.58;
+    // Hochkant-Kassette (~1 : 1.56) -> füllt die Hochformat-Bühne fast doppelt so groß!
+    const cassH = Math.min(availH * 0.9, width * 1.24, 480);
+    const cassW = cassH / 1.56;
 
     this.layout = {
       cx: width * 0.5,
@@ -123,28 +125,28 @@ export class CassetteScene {
     const { cx, cy, cassW, cassH } = this.layout;
     if (cassW <= 0) return;
 
-    // 1. Subtiler warmer Hi-Fi-Bernstein-Lichtschein im Hintergrund
-    const halo = ctx.createRadialGradient(cx, cy, cassW * 0.12, cx, cy, cassW * 0.85);
-    halo.addColorStop(0, 'rgba(232, 162, 76, 0.12)');
-    halo.addColorStop(0.55, 'rgba(120, 68, 28, 0.04)');
+    // 1. Subtiler warmer Hi-Fi-Bernstein-Lichtschein im OLED-Hintergrund
+    const halo = ctx.createRadialGradient(cx, cy, cassW * 0.12, cx, cy, cassH * 0.72);
+    halo.addColorStop(0, 'rgba(232, 162, 76, 0.13)');
+    halo.addColorStop(0.55, 'rgba(128, 70, 28, 0.045)');
     halo.addColorStop(1, 'rgba(5, 5, 7, 0)');
     ctx.fillStyle = halo;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // Mechanischer kleiner Rückstoß-Zuck beim Auto-Stopp bei 00:00
-    const recoilY = p.stopRecoil > 0 ? Math.sin(p.stopRecoil * Math.PI * 3) * 2.5 * p.stopRecoil : 0;
+    // Mechanischer kleiner Rückstoß beim Auto-Stopp bei 00:00
+    const recoilY = p.stopRecoil > 0 ? Math.sin(p.stopRecoil * Math.PI * 3) * 2.8 * p.stopRecoil : 0;
 
     ctx.save();
     ctx.translate(cx, cy + recoilY);
 
     const hw = cassW * 0.5;
     const hh = cassH * 0.5;
-    const rad = cassW * 0.036;
+    const rad = cassW * 0.06;
 
     // 2. Weicher Tiefenschatten hinter der Kassette
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.78)';
-    ctx.shadowBlur = 32;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.82)';
+    ctx.shadowBlur = 34;
     ctx.shadowOffsetY = 14;
     ctx.fillStyle = '#141319';
     ctx.beginPath();
@@ -152,54 +154,55 @@ export class CassetteScene {
     ctx.fill();
     ctx.restore();
 
-    // 3. Mattes Anthrazit-/Graphit-Gehäuse mit 3D-Fasen
+    // 3. Mattes Anthrazit-/Graphit-Gehäuse mit feiner 3D-Fase
     const shellGrad = ctx.createLinearGradient(-hw, -hh, hw, hh);
-    shellGrad.addColorStop(0, '#2c2a32');
-    shellGrad.addColorStop(0.35, '#1d1c23');
-    shellGrad.addColorStop(0.75, '#141319');
-    shellGrad.addColorStop(1, '#23212a');
+    shellGrad.addColorStop(0, '#312f38');
+    shellGrad.addColorStop(0.35, '#201e26');
+    shellGrad.addColorStop(0.75, '#15141a');
+    shellGrad.addColorStop(1, '#26242e');
     ctx.fillStyle = shellGrad;
     ctx.beginPath();
     ctx.roundRect(-hw, -hh, cassW, cassH, rad);
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(255, 240, 215, 0.14)';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = 'rgba(255, 240, 215, 0.16)';
+    ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // 4. Vintage-Papier-Etikett (Creme / Bernstein / Terrakotta)
-    this._renderLabel(ctx, cassW, cassH, p.durationMs);
+    // 4. Vintage-Papier-Etikett (hochkant entlang der rechten Hauptfläche)
+    this._renderVerticalLabel(ctx, cassW, cassH, p.durationMs);
 
-    // 5. Zentrales Sichtfenster + Spulen + Magnetband + Acryl-Reflex
-    this._renderTapeWindowAndReels(ctx, cassW, cassH);
+    // 5. Linke Tonkopf-Brücke (trapezförmiges Kopfgehäuse mit Bandlauf & Führungen)
+    this._renderLeftHeadBridge(ctx, cassW, cassH);
 
-    // 6. Unteres trapezförmiges Tonkopf-Gehäuse mit Führungsstiften & Bandlauf
-    this._renderBottomBridge(ctx, cassW, cassH);
+    // 6. Großes zentrales Acryl-Sichtfenster mit 100 % kreisrunden, kontrastreichen Spulen!
+    this._renderVerticalTapeWindow(ctx, cassW, cassH);
 
     // 7. Vier metallische Kreuzschlitz-Schrauben in den Ecken
-    const sx = hw - cassW * 0.055;
-    const sy = hh - cassH * 0.082;
-    this._drawScrew(ctx, -sx, -sy, cassW * 0.018);
-    this._drawScrew(ctx, sx, -sy, cassW * 0.018);
-    this._drawScrew(ctx, -sx, sy, cassW * 0.018);
-    this._drawScrew(ctx, sx, sy, cassW * 0.018);
+    const sx = hw - cassW * 0.088;
+    const sy = hh - cassH * 0.054;
+    const sr = cassW * 0.028;
+    this._drawScrew(ctx, -sx, -sy, sr);
+    this._drawScrew(ctx, sx, -sy, sr);
+    this._drawScrew(ctx, -sx, sy, sr);
+    this._drawScrew(ctx, sx, sy, sr);
 
-    // Kleine laufende Betriebs-LED-Reflexion oben rechts am Gehäuse
-    const ledAlpha = p.isRunning ? 0.85 : p.finished ? 0.2 : 0.35;
-    ctx.fillStyle = p.isRunning ? `rgba(255, 178, 72, ${ledAlpha})` : `rgba(255, 232, 192, ${ledAlpha})`;
+    // Kleine laufende Betriebs-LED oben rechts
+    const ledAlpha = p.isRunning ? 0.92 : p.finished ? 0.2 : 0.36;
+    ctx.fillStyle = p.isRunning ? `rgba(255, 182, 72, ${ledAlpha})` : `rgba(255, 232, 192, ${ledAlpha})`;
     ctx.beginPath();
-    ctx.arc(hw - cassW * 0.12, -hh + cassH * 0.075, 2.3, 0, Math.PI * 2);
+    ctx.arc(hw - cassW * 0.09, -hh + cassH * 0.11, 2.8, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
   }
 
-  _renderLabel(ctx, w, h, durationMs) {
-    const lx = -w * 0.425;
-    const ly = -h * 0.415;
-    const lw = w * 0.85;
-    const lh = h * 0.625;
-    const lr = w * 0.02;
+  _renderVerticalLabel(ctx, w, h, durationMs) {
+    const lx = -w * 0.24;
+    const ly = -h * 0.435;
+    const lw = w * 0.65;
+    const lh = h * 0.87;
+    const lr = w * 0.032;
 
     ctx.save();
     ctx.beginPath();
@@ -207,135 +210,131 @@ export class CassetteScene {
     ctx.clip();
 
     // Warmes Vintage-Creme-Papier
-    const paperGrad = ctx.createLinearGradient(0, ly, 0, ly + lh);
-    paperGrad.addColorStop(0, '#f3e7d0');
-    paperGrad.addColorStop(0.45, '#e8d6b6');
-    paperGrad.addColorStop(1, '#d7be95');
+    const paperGrad = ctx.createLinearGradient(lx, 0, lx + lw, 0);
+    paperGrad.addColorStop(0, '#d8be96');
+    paperGrad.addColorStop(0.55, '#ead8b8');
+    paperGrad.addColorStop(1, '#f4e8d2');
     ctx.fillStyle = paperGrad;
     ctx.fillRect(lx, ly, lw, lh);
 
-    // Ikonische Retro-Farbstreifen (Bernstein + Kupfer-Terrakotta)
-    const stripeY = ly + lh * 0.28;
+    // Klassische Retro-Streifen (vertikal entlang des rechten Papier-Rands)
+    const stripeX = lx + lw * 0.62;
     ctx.fillStyle = '#cf7432';
-    ctx.fillRect(lx, stripeY, lw, lh * 0.09);
-    ctx.fillStyle = '#e5a94c';
-    ctx.fillRect(lx, stripeY + lh * 0.09, lw, lh * 0.065);
-    ctx.fillStyle = '#25212a';
-    ctx.fillRect(lx, stripeY + lh * 0.155, lw, lh * 0.48);
+    ctx.fillRect(stripeX, ly, lw * 0.08, lh);
+    ctx.fillStyle = '#e7ac4e';
+    ctx.fillRect(stripeX - lw * 0.06, ly, lw * 0.06, lh);
+    ctx.fillStyle = '#25222c';
+    ctx.fillRect(lx, ly, lw * 0.56, lh);
 
-    // Feine Schreiblinien oben auf dem Etikett
-    ctx.strokeStyle = 'rgba(65, 48, 30, 0.22)';
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(lx + lw * 0.05, ly + lh * 0.19);
-    ctx.lineTo(lx + lw * 0.95, ly + lh * 0.19);
-    ctx.stroke();
-
-    // Beschriftung: SIDE A, VISUAL TIMER & dynamische Spielzeit (z. B. C-05)
+    // Feine gedrehte Beschriftung im rechten Creme-Streifen (wie eine echte hochkant eingelegte Kassette)
     const totalSec = Math.round(durationMs / 1000);
     const codeText = totalSec >= 60
       ? `C-${String(Math.round(totalSec / 60)).padStart(2, '0')}`
       : `${String(totalSec).padStart(2, '0')}S`;
 
-    ctx.fillStyle = '#2a2018';
-    ctx.font = `700 ${Math.max(10, Math.round(w * 0.036))}px -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.save();
+    ctx.translate(lx + lw * 0.85, 0);
+    ctx.rotate(Math.PI * 0.5);
     ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.fillText('A', lx + lw * 0.05, ly + lh * 0.115);
 
-    ctx.font = `600 ${Math.max(9, Math.round(w * 0.028))}px -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.fillStyle = '#2a2018';
+    ctx.font = `700 ${Math.max(11, Math.round(w * 0.052))}px -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.fillText('A', -lh * 0.44, 0);
+
+    ctx.font = `600 ${Math.max(9, Math.round(w * 0.038))}px -apple-system, BlinkMacSystemFont, sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('VISUAL TIMER · CHROME TYPE II', 0, ly + lh * 0.115);
+    ctx.fillText('VISUAL TIMER · CHROME II', 0, 0);
 
     ctx.textAlign = 'right';
-    ctx.font = `700 ${Math.max(10, Math.round(w * 0.033))}px -apple-system, BlinkMacSystemFont, sans-serif`;
-    ctx.fillStyle = '#9c4518';
-    ctx.fillText(codeText, lx + lw * 0.95, ly + lh * 0.115);
+    ctx.font = `700 ${Math.max(11, Math.round(w * 0.048))}px -apple-system, BlinkMacSystemFont, sans-serif`;
+    ctx.fillStyle = '#9e4518';
+    ctx.fillText(codeText, lh * 0.44, 0);
+    ctx.restore();
 
     ctx.restore();
 
-    // Feine Kante ums Etikett
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.38)';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.roundRect(lx, ly, lw, lh, lr);
     ctx.stroke();
   }
 
-  _renderTapeWindowAndReels(ctx, w, h) {
+  _renderVerticalTapeWindow(ctx, w, h) {
     const p = this.physics;
-    const reelY = -h * 0.035;
-    const reelOffsetX = w * 0.215;
-    const maxTapeR = w * 0.195;
+    // Geometrie garantiert: BEIDE Spulen (bis 100% voll) liegen komplett kreisrund im Fenster!
+    const spoolX = w * 0.025;
+    const spoolOffsetY = h * 0.205;
+    const maxTapeR = Math.min(h * 0.168, w * 0.255);
     const hubR = maxTapeR * R_HUB;
 
-    // 1. Vertieftes dunkles Sichtfenster (zeigt beide Spulen + die Skala in der Mitte)
-    const winW = w * 0.68;
-    const winH = h * 0.32;
-    const winX = -winW * 0.5;
-    const winY = reelY - winH * 0.5;
-    const winR = winH * 0.48;
+    const winW = maxTapeR * 2.24;
+    const winH = h * 0.785;
+    const winX = spoolX - winW * 0.5;
+    const winY = -winH * 0.5;
+    const winR = winW * 0.46;
 
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(winX, winY, winW, winH, winR);
-    ctx.fillStyle = '#09090d';
+
+    // Hellerer, warm-metallischer Fensterhintergrund für klaren Farbkontrast zu den Spulen!
+    const winBg = ctx.createLinearGradient(winX, winY, winX + winW, winY + winH);
+    winBg.addColorStop(0, '#2b2833');
+    winBg.addColorStop(0.5, '#3b3745');
+    winBg.addColorStop(1, '#25232d');
+    ctx.fillStyle = winBg;
     ctx.fill();
     ctx.clip();
 
-    // 2. Magnetband-Wickel links & rechts (exakt nach R_left / R_right!)
-    this._drawTapeSpool(ctx, -reelOffsetX, reelY, maxTapeR * p.leftRadius, hubR, p.leftAngle);
-    this._drawTapeSpool(ctx, reelOffsetX, reelY, maxTapeR * p.rightRadius, hubR, p.rightAngle);
-
-    // 3. Straffes Magnetband zwischen linker & rechter Spule (unten entlang sichtbar)
-    const leftTangY = reelY + maxTapeR * p.leftRadius * 0.82;
-    const rightTangY = reelY + maxTapeR * p.rightRadius * 0.82;
-    ctx.strokeStyle = '#3a271c';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(-reelOffsetX, leftTangY);
-    ctx.lineTo(reelOffsetX, rightTangY);
-    ctx.stroke();
-
-    // 4. Zentrales kleines Fenster-Balken-Overlay mit feiner Fortschrittsskala (0 · 50 · 100)
-    const scaleW = w * 0.2;
-    ctx.fillStyle = 'rgba(20, 18, 25, 0.72)';
-    ctx.fillRect(-scaleW * 0.5, winY, scaleW, winH);
-
-    // Feine weiße Skalen-Striche
-    ctx.strokeStyle = 'rgba(246, 232, 206, 0.45)';
-    ctx.lineWidth = 1;
-    for (let i = 0; i <= 8; i++) {
-      const tx = -scaleW * 0.4 + (scaleW * 0.8 * i) / 8;
-      const tall = i % 4 === 0 ? 7 : i % 2 === 0 ? 4.5 : 2.5;
+    // Feine geätzte Skalen-Striche im offenen Zwischenraum (KEIN verdeckender Kasten!)
+    ctx.strokeStyle = 'rgba(246, 232, 206, 0.28)';
+    ctx.lineWidth = 1.1;
+    for (let i = 0; i <= 6; i++) {
+      const ty = -h * 0.055 + (h * 0.11 * i) / 6;
+      const tickW = i % 3 === 0 ? 11 : 6;
       ctx.beginPath();
-      ctx.moveTo(tx, reelY + winH * 0.28);
-      ctx.lineTo(tx, reelY + winH * 0.28 - tall);
+      ctx.moveTo(winX + winW - 8, ty);
+      ctx.lineTo(winX + winW - 8 - tickW, ty);
       ctx.stroke();
     }
-
-    // Kleiner wandernder Fortschrittszeiger in der Skala
-    const markerX = -scaleW * 0.4 + scaleW * 0.8 * p.progress;
-    ctx.fillStyle = '#e8a84a';
+    // Zarter goldener Fortschrittspunkt an der seitlichen Skala
+    const dotY = -h * 0.055 + h * 0.11 * p.progress;
+    ctx.fillStyle = '#f2b85c';
     ctx.beginPath();
-    ctx.arc(markerX, reelY + winH * 0.34, 2.1, 0, Math.PI * 2);
+    ctx.arc(winX + winW - 4.5, dotY, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // 5. Schräger Acryl-Glasreflex über das Sichtfenster
-    const glassSheen = ctx.createLinearGradient(winX, winY, winX + winW * 0.6, winY + winH);
-    glassSheen.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
-    glassSheen.addColorStop(0.32, 'rgba(255, 255, 255, 0.04)');
+    // Sichtbares straffes Magnetband entlang der linken Fensterseite von oberer zu unterer Spule
+    const topR = maxTapeR * p.leftRadius;
+    const botR = maxTapeR * p.rightRadius;
+    ctx.strokeStyle = '#9c5a2e';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(spoolX - topR * 0.88, -spoolOffsetY);
+    ctx.lineTo(spoolX - botR * 0.88, spoolOffsetY);
+    ctx.stroke();
+
+    // BEIDE 100 % KREISRUNDEN SPULEN (oben = Abwickelspule, unten = Aufwickelspule)
+    this._drawTapeSpool(ctx, spoolX, -spoolOffsetY, topR, hubR, p.leftAngle);
+    this._drawTapeSpool(ctx, spoolX, spoolOffsetY, botR, hubR, p.rightAngle);
+
+    // Schräger, subtiler Acrylglas-Reflex über das Sichtfenster
+    const glassSheen = ctx.createLinearGradient(winX, winY, winX + winW, winY + winH * 0.65);
+    glassSheen.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
+    glassSheen.addColorStop(0.28, 'rgba(255, 255, 255, 0.03)');
     glassSheen.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
-    glassSheen.addColorStop(0.8, 'rgba(255, 240, 215, 0.07)');
+    glassSheen.addColorStop(0.82, 'rgba(255, 240, 215, 0.06)');
     glassSheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = glassSheen;
     ctx.fillRect(winX, winY, winW, winH);
 
     ctx.restore();
 
-    // Feiner erhabener Rahmen ums Sichtfenster
-    ctx.strokeStyle = 'rgba(255, 238, 210, 0.2)';
-    ctx.lineWidth = 1.4;
+    // Erhabener Fensterrahmen
+    ctx.strokeStyle = 'rgba(255, 238, 212, 0.24)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.roundRect(winX, winY, winW, winH, winR);
     ctx.stroke();
@@ -345,40 +344,51 @@ export class CassetteScene {
     ctx.save();
     ctx.translate(x, y);
 
-    // 1. Aufgewickeltes Eisenoxid-Magnetband (tiefes Dunkelbraun-Anthrazit mit feinen Rillen)
+    // 1. Aufgewickeltes kupfer-kastanienbraunes Magnetband (100% rund, starker Kontrast!)
     if (tapeR > hubR + 0.8) {
-      const tapeGrad = ctx.createRadialGradient(-tapeR * 0.2, -tapeR * 0.2, hubR * 0.7, 0, 0, tapeR);
-      tapeGrad.addColorStop(0, '#3e291d');
-      tapeGrad.addColorStop(0.5, '#261811');
-      tapeGrad.addColorStop(0.85, '#19100c');
-      tapeGrad.addColorStop(1, '#3b281c');
+      // Feiner Schatten unter dem Bandwickel
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+      ctx.shadowBlur = 8;
+      const tapeGrad = ctx.createRadialGradient(-tapeR * 0.22, -tapeR * 0.22, hubR * 0.65, 0, 0, tapeR);
+      tapeGrad.addColorStop(0, '#96542a');
+      tapeGrad.addColorStop(0.45, '#6e3919');
+      tapeGrad.addColorStop(0.84, '#4c250e');
+      tapeGrad.addColorStop(1, '#844924');
       ctx.fillStyle = tapeGrad;
       ctx.beginPath();
       ctx.arc(0, 0, tapeR, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
 
-      // Feine konzentrische Bandlagen-Glanzringe
-      ctx.strokeStyle = 'rgba(255, 214, 172, 0.065)';
-      ctx.lineWidth = 0.7;
-      for (let r = hubR + 4; r < tapeR - 1; r += 3.6) {
+      // Feine konzentrische Wickel-Glanzringe (machen Banddicke sofort sichtbar!)
+      ctx.strokeStyle = 'rgba(255, 210, 152, 0.18)';
+      ctx.lineWidth = 0.85;
+      for (let r = hubR + 4.5; r < tapeR - 1.5; r += 4.2) {
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, Math.PI * 2);
         ctx.stroke();
       }
+
+      // Klar definierter kupferfarbener Außenrand des Bandwickels
+      ctx.strokeStyle = 'rgba(214, 138, 78, 0.72)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.arc(0, 0, tapeR - 0.5, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
-    // 2. Weißer drehender Spulenkern + 6 Zähne + Markierungs-Kerben
+    // 2. Kontrastreicher elfenbeinweißer 6-Zahn-Spulenkern (Drehung sofort ablesbar!)
     ctx.rotate(angle);
 
-    // Äußerer heller Kunststoffring der Spule
-    ctx.fillStyle = '#ece5d8';
+    ctx.fillStyle = '#f5efe4';
     ctx.beginPath();
     ctx.arc(0, 0, hubR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Sichtbare Speichen-Segmente auf dem weißen Ring (machen die Drehung sofort klar erkennbar!)
-    ctx.strokeStyle = 'rgba(52, 42, 34, 0.34)';
-    ctx.lineWidth = 1.6;
+    // Markante dunkle Speichen-Ausschnitte auf dem weißen Spulenring
+    ctx.strokeStyle = 'rgba(46, 36, 28, 0.42)';
+    ctx.lineWidth = 2.0;
     for (let i = 0; i < 3; i++) {
       const a = (i * Math.PI * 2) / 3;
       ctx.beginPath();
@@ -387,84 +397,91 @@ export class CassetteScene {
       ctx.stroke();
     }
 
-    // Dunkles Innenloch mit 6 typischen Kassetten-Mitnehmerzähnen
-    const innerR = hubR * 0.58;
-    ctx.fillStyle = '#09090d';
+    // Warmer Messing-Zierring am Spulenkern
+    ctx.strokeStyle = 'rgba(218, 158, 76, 0.65)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, hubR * 0.78, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Dunkles Innenloch mit 6 klaren weißen Mitnehmer-Zähnen
+    const innerR = hubR * 0.56;
+    ctx.fillStyle = '#121118';
     ctx.beginPath();
     ctx.arc(0, 0, innerR, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#ece5d8';
+    ctx.fillStyle = '#f5efe4';
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI * 2) / 6;
       ctx.save();
       ctx.rotate(a);
-      ctx.fillRect(innerR - hubR * 0.2, -1.6, hubR * 0.24, 3.2);
+      ctx.fillRect(innerR - hubR * 0.22, -1.9, hubR * 0.26, 3.8);
       ctx.restore();
     }
 
     ctx.restore();
   }
 
-  _renderBottomBridge(ctx, w, h) {
+  _renderLeftHeadBridge(ctx, w, h) {
     const p = this.physics;
-    const topW = w * 0.54;
-    const botW = w * 0.64;
-    const topY = h * 0.255;
-    const botY = h * 0.5;
+    const innerX = -w * 0.26;
+    const outerX = -w * 0.5;
+    const innerHalfH = h * 0.265;
+    const outerHalfH = h * 0.315;
 
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(-topW * 0.5, topY);
-    ctx.lineTo(topW * 0.5, topY);
-    ctx.lineTo(botW * 0.5, botY);
-    ctx.lineTo(-botW * 0.5, botY);
+    ctx.moveTo(innerX, -innerHalfH);
+    ctx.lineTo(innerX, innerHalfH);
+    ctx.lineTo(outerX, outerHalfH);
+    ctx.lineTo(outerX, -outerHalfH);
     ctx.closePath();
 
-    const bridgeGrad = ctx.createLinearGradient(0, topY, 0, botY);
-    bridgeGrad.addColorStop(0, '#2a2832');
-    bridgeGrad.addColorStop(0.45, '#1b1a22');
-    bridgeGrad.addColorStop(1, '#100f15');
+    const bridgeGrad = ctx.createLinearGradient(outerX, 0, innerX, 0);
+    bridgeGrad.addColorStop(0, '#121118');
+    bridgeGrad.addColorStop(0.55, '#1e1d26');
+    bridgeGrad.addColorStop(1, '#2c2a35');
     ctx.fillStyle = bridgeGrad;
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(255, 240, 215, 0.14)';
+    ctx.strokeStyle = 'rgba(255, 240, 215, 0.15)';
     ctx.lineWidth = 1.1;
     ctx.stroke();
 
-    // Sichtbarer Magnetband-Schlitz in der unteren Brücke (Band bewegt sich fein beim Laufen!)
-    const slotW = w * 0.26;
-    const slotY = topY + (botY - topY) * 0.52;
-    ctx.fillStyle = '#07070a';
+    // Vertikaler Magnetband-Laufschlitz in der Tonkopf-Brücke
+    const slotX = outerX + (innerX - outerX) * 0.48;
+    const slotH = h * 0.25;
+    ctx.fillStyle = '#08080c';
     ctx.beginPath();
-    ctx.roundRect(-slotW * 0.5, slotY - 4, slotW, 8, 3);
+    ctx.roundRect(slotX - 4.5, -slotH * 0.5, 9, slotH, 3);
     ctx.fill();
 
-    // Durchlaufendes Magnetband + subtiler goldener Druckfilz in der Mitte
-    ctx.fillStyle = '#3b261a';
-    ctx.fillRect(-slotW * 0.46, slotY - 2, slotW * 0.92, 4);
+    // Durchlaufendes Kupfer-Magnetband im Schlitz
+    ctx.fillStyle = '#754122';
+    ctx.fillRect(slotX - 2.2, -slotH * 0.46, 4.4, slotH * 0.92);
     if (p.isRunning) {
-      ctx.strokeStyle = 'rgba(255, 218, 174, 0.22)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 8]);
+      ctx.strokeStyle = 'rgba(255, 218, 174, 0.32)';
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([5, 9]);
       ctx.lineDashOffset = -p.tapePhase;
       ctx.beginPath();
-      ctx.moveTo(-slotW * 0.44, slotY);
-      ctx.lineTo(slotW * 0.44, slotY);
+      ctx.moveTo(slotX, -slotH * 0.44);
+      ctx.lineTo(slotX, slotH * 0.44);
       ctx.stroke();
       ctx.setLineDash([]);
     }
 
-    // Führungsbohrungen (Capstan- & Positionierlöcher)
-    const holeY = topY + (botY - topY) * 0.56;
-    for (const hx of [-w * 0.21, -w * 0.155, w * 0.155, w * 0.21]) {
-      const r = Math.abs(hx) > w * 0.18 ? w * 0.022 : w * 0.014;
-      ctx.fillStyle = '#050507';
+    // Capstan- & Führungsbohrungen
+    const holeX = outerX + (innerX - outerX) * 0.44;
+    for (const hy of [-h * 0.205, -h * 0.15, h * 0.15, h * 0.205]) {
+      const r = Math.abs(hy) > h * 0.18 ? w * 0.032 : w * 0.02;
+      ctx.fillStyle = '#07070b';
       ctx.beginPath();
-      ctx.arc(hx, holeY, r, 0, Math.PI * 2);
+      ctx.arc(holeX, hy, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 240, 215, 0.16)';
-      ctx.lineWidth = 0.9;
+      ctx.strokeStyle = 'rgba(255, 240, 215, 0.18)';
+      ctx.lineWidth = 1;
       ctx.stroke();
     }
 
@@ -475,8 +492,8 @@ export class CassetteScene {
     ctx.save();
     ctx.translate(x, y);
     const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 0.5, 0, 0, r);
-    grad.addColorStop(0, '#9c989e');
-    grad.addColorStop(0.6, '#48464d');
+    grad.addColorStop(0, '#a4a0a8');
+    grad.addColorStop(0.6, '#4b4952');
     grad.addColorStop(1, '#1e1d22');
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -484,7 +501,7 @@ export class CassetteScene {
     ctx.fill();
 
     ctx.strokeStyle = 'rgba(10, 10, 14, 0.8)';
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(-r * 0.55, 0);
     ctx.lineTo(r * 0.55, 0);

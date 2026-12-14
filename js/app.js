@@ -21,6 +21,8 @@ class VisualTimerApp {
     this.digitalWrap = document.getElementById('digitalWrap');
     this.digitalReadout = document.getElementById('digitalReadout');
     this.statusLabel = document.getElementById('statusLabel');
+    this.countdownPulse = document.getElementById('countdownPulse');
+    this.countdownNum = document.getElementById('countdownNum');
 
     this.btnBackToHome = document.getElementById('btnBackToHome');
     this.btnOpenPicker = document.getElementById('btnOpenPicker');
@@ -85,6 +87,7 @@ class VisualTimerApp {
     this.dpr = 1;
     this._lastFrameTime = performance.now();
     this._lastDisplayedText = '';
+    this._lastCountdownSec = null;
     this._dimTimeout = null;
     this._finishWakeReleaseTimeout = null;
     this._orientationEnabled = false;
@@ -151,6 +154,7 @@ class VisualTimerApp {
 
     this.timer.reset();
     this.activeScene.reset();
+    this._resetSoftCountdown();
     this._updateDigitalDisplay(this.timer.getRemainingMs());
 
     this.shell.dataset.mode = def.id;
@@ -193,6 +197,7 @@ class VisualTimerApp {
   _stopAndReturnHome() {
     this._closeConfirmStop();
     this.timer.reset();
+    this._resetSoftCountdown();
     if (this.activeScene) {
       this.activeScene.reset();
     }
@@ -395,6 +400,7 @@ class VisualTimerApp {
     const totalSec = Math.max(1, min * 60 + sec);
 
     this.timer.setDuration(totalSec * 1000);
+    this._resetSoftCountdown();
     if (this.activeScene) this.activeScene.reset();
     this._updateDigitalDisplay(this.timer.getRemainingMs());
     this._closePicker();
@@ -431,6 +437,7 @@ class VisualTimerApp {
       this._requestTiltPermissionIfNeeded();
     }
     this.audio.playModeStart(this.activeDef.audioMode);
+    this._resetSoftCountdown();
     this.activeScene.reset();
     this.timer.restart();
   }
@@ -541,6 +548,7 @@ class VisualTimerApp {
         const snapshot = this.timer.tick();
         const isRunning = this.timer.state === 'running';
         this._updateDigitalDisplay(snapshot.remainingMs);
+        this._updateSoftCountdown(snapshot.remainingMs, isRunning);
 
         this.activeScene.update(dtSec, {
           elapsedMs: snapshot.elapsedMs,
@@ -565,6 +573,39 @@ class VisualTimerApp {
     if (text !== this._lastDisplayedText) {
       this._lastDisplayedText = text;
       this.digitalReadout.textContent = text;
+    }
+  }
+
+  /** Einheitlicher, softer 10-Sekunden-Countdown (10..1) für alle Timer-Arten. */
+  _updateSoftCountdown(remainingMs, isRunning) {
+    if (!isRunning || remainingMs <= 0) {
+      if (remainingMs <= 0) this._resetSoftCountdown();
+      return;
+    }
+    const secLeft = Math.ceil(remainingMs / 1000);
+    if (secLeft >= 1 && secLeft <= 10) {
+      if (this._lastCountdownSec !== secLeft) {
+        this._lastCountdownSec = secLeft;
+        this._triggerSoftCountdown(secLeft);
+      }
+    } else {
+      this._lastCountdownSec = null;
+    }
+  }
+
+  _triggerSoftCountdown(secLeft) {
+    this.audio.playCountdownTick(secLeft);
+    if (!this.countdownPulse || !this.countdownNum) return;
+    this.countdownNum.textContent = String(secLeft);
+    this.countdownPulse.classList.remove('is-beating');
+    void this.countdownPulse.offsetWidth; // Reflow für geschmeidigen Neustart der 1-Sekunden-Animation
+    this.countdownPulse.classList.add('is-beating');
+  }
+
+  _resetSoftCountdown() {
+    this._lastCountdownSec = null;
+    if (this.countdownPulse) {
+      this.countdownPulse.classList.remove('is-beating');
     }
   }
 
