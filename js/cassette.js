@@ -454,34 +454,34 @@ export class CassetteScene {
     ctx.arc(winX + winW - 4, dotY, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // 3. Kleine weiße Band-Umlenkrollen oben links & unten links + straffes Magnetband
+    // 3. Realistischer tangentialer Magnetband-Lauf (aus oberer Spule sauber nach links in die Tonkopf-Lücke
+    //    und unten sauber tangential zurück auf die untere Spule — kein störender Strich direkt über den Spulen!)
     const topR = maxTapeR * p.leftRadius;
     const botR = maxTapeR * p.rightRadius;
-    const rollerX = winX + 11;
-    const topRollerY = -winH * 0.41;
-    const botRollerY = winH * 0.41;
+    const topExitY = -spoolOffsetY - topR * 0.34;
+    const botEnterY = spoolOffsetY + botR * 0.34;
 
-    // Straffes glänzendes Kupfer-Magnetband: obere Spule -> Umlenkrolle -> Tonkopf-Seite -> untere Umlenkrolle -> untere Spule
-    ctx.strokeStyle = '#a46032';
+    ctx.strokeStyle = '#9c5a2e';
     ctx.lineWidth = 2.4;
-    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(spoolX - topR * 0.86, -spoolOffsetY - topR * 0.25);
-    ctx.lineTo(rollerX, topRollerY);
-    ctx.lineTo(rollerX - 3, botRollerY);
-    ctx.lineTo(spoolX - botR * 0.86, spoolOffsetY + botR * 0.25);
+    // Oberes Band verlässt die obere Spule tangential nach links Richtung Tonkopf-Schlitz
+    ctx.moveTo(spoolX - topR * 0.9, topExitY);
+    ctx.lineTo(winX - 4, topExitY - 5);
+    // Unteres Band kommt von der Tonkopf-Lücke links tangential zurück auf die untere Spule
+    ctx.moveTo(winX - 4, botEnterY + 5);
+    ctx.lineTo(spoolX - botR * 0.9, botEnterY);
     ctx.stroke();
 
-    // Helle Lichtreflex-Linie auf dem laufenden Band
-    ctx.strokeStyle = 'rgba(255, 214, 166, 0.32)';
+    // Zarter Lichtreflex auf den beiden tangentialen Band-Austritten
+    ctx.strokeStyle = 'rgba(255, 214, 166, 0.3)';
     ctx.lineWidth = 0.8;
     ctx.beginPath();
-    ctx.moveTo(rollerX + 0.8, topRollerY);
-    ctx.lineTo(rollerX - 2.2, botRollerY);
+    ctx.moveTo(spoolX - topR * 0.9, topExitY - 0.8);
+    ctx.lineTo(winX - 4, topExitY - 5.8);
+    ctx.moveTo(winX - 4, botEnterY + 4.2);
+    ctx.lineTo(spoolX - botR * 0.9, botEnterY - 0.8);
     ctx.stroke();
-
-    this._drawGuideRoller(ctx, rollerX, topRollerY, 4.8);
-    this._drawGuideRoller(ctx, rollerX, botRollerY, 4.8);
 
     // 4. BEIDE 100 % KREISRUNDEN SPULEN MIT ANISOTROPEM BANDGLANZ!
     this._drawTapeSpool(ctx, spoolX, -spoolOffsetY, topR, hubR, p.leftAngle);
@@ -507,24 +507,6 @@ export class CassetteScene {
     ctx.beginPath();
     ctx.roundRect(winX, winY, winW, winH, winR);
     ctx.stroke();
-  }
-
-  _drawGuideRoller(ctx, x, y, r) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.fillStyle = '#ddd6c9';
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.4)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-    // Stahl-Achse in der Mitte
-    ctx.fillStyle = '#6c707a';
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
   }
 
   _drawTapeSpool(ctx, x, y, tapeR, hubR, angle) {

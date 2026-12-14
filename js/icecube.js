@@ -372,136 +372,156 @@ export class IceCubeScene {
   }
 
   /**
-   * Zeichnet eine EINZIGE, nahtlose, organisch schmelzende Außen-Silhouette des Eiswürfels:
-   * - progress=0: definierter, leicht abgerundeter 3D-Eiswürfel mit leicht eingezogener Oberdelle
-   * - progress=0.5: deutlich abgerundeter, asymmetrisch angeschmolzener Eisblock (oben schmaler)
-   * - progress=0.85+: flaches, weiches, glänzendes Eis-Kissen / Splitter
+   * Projiziert einen 3D-Punkt (x, y, z) im Raum auf die 2D-Bühne (3/4-Perspektive).
+   * Gemeinsame 3D-Eckpunkte garantieren 100% nahtlose Flächen ohne Lücken!
    */
-  _traceUnifiedIceContour(ctx, cx, surfaceY, w, h, progress) {
-    const hw = w * 0.5;
-    const baseY = surfaceY + h * 0.05;
-    const topY = baseY - h;
+  _project3D(x, y, z, cx, baseY) {
+    const yaw = 0.46;   // ~26° 3/4-Drehung: breite helle Vorderseite + klare rechte 3D-Flanke
+    const pitch = 0.39; // ~22° Blick leicht von oben -> plastische Oberseite!
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const cosP = Math.cos(pitch);
+    const sinP = Math.sin(pitch);
 
-    // Organisches Morphing:
-    // - Oben schmilzt der Würfel schmaler (topTaper) und runder als unten im kalten Wasser!
-    // - Rechte Schulter schmilzt leicht asymmetrisch schneller als links (natürliches Abschmelzen!)
-    const melt = Math.pow(progress, 0.72);
-    const topTaper = 0.06 + melt * 0.24; // oben zieht er sich kuppelförmig zusammen
-    const asymDrop = Math.sin(progress * Math.PI) * h * 0.13; // organische Asymmetrie rechts
-    const topDip = (1 - melt) * h * 0.045 - melt * h * 0.12; // erst kleine Gefrier-Delle, dann runde Kuppel!
-    const sideBulge = hw * (0.04 + melt * 0.08);
-    const baseCurve = Math.min(h * 0.18, hw * 0.14);
+    const x1 = x * cosY - z * sinY;
+    const z1 = x * sinY + z * cosY;
+    return {
+      x: cx + x1,
+      y: baseY - y * cosP + z1 * sinP,
+    };
+  }
 
-    const tlX = cx - hw * (1 - topTaper);
-    const tlY = topY + melt * h * 0.08;
-    const trX = cx + hw * (1 - topTaper * 1.12);
-    const trY = topY + melt * h * 0.12 + asymDrop;
-
-    const blX = cx - hw;
-    const brX = cx + hw;
-
+  /** Zeichnet ein Polygon mit geschmeidig abgerundeten 3D-Kanten (quadratische Bézier-Fasen). */
+  _traceRoundedPoly(ctx, pts, bevelFrac) {
+    const n = pts.length;
+    const r = Math.max(0.02, Math.min(0.42, bevelFrac));
     ctx.beginPath();
-    // Start unten links (weich abgerundete Bodenkante im Wasser)
-    ctx.moveTo(blX + hw * 0.22, baseY + baseCurve * 0.35);
-
-    // Linke Außenwand hoch zur linken oberen Schulter
-    ctx.bezierCurveTo(
-      blX - sideBulge * 0.4,
-      baseY,
-      blX - sideBulge,
-      baseY - h * 0.52,
-      tlX,
-      tlY
-    );
-
-    // Obere Kontur (erst leichte Gefrier-Mulde, später geschmolzene organische Kuppel!)
-    ctx.bezierCurveTo(
-      cx - hw * 0.34,
-      tlY + topDip,
-      cx + hw * 0.28,
-      trY + topDip * 0.8,
-      trX,
-      trY
-    );
-
-    // Rechte Außenwand hinunter zur rechten Bodenkante
-    ctx.bezierCurveTo(
-      brX + sideBulge * 0.9,
-      baseY - h * 0.48 + asymDrop * 0.3,
-      brX + sideBulge * 0.35,
-      baseY,
-      brX - hw * 0.22,
-      baseY + baseCurve * 0.35
-    );
-
-    // Sanft gebogene nasse Unterkante (sitzt harmonisch in der Pfütze)
-    ctx.quadraticCurveTo(cx, baseY + baseCurve * 0.85, blX + hw * 0.22, baseY + baseCurve * 0.35);
+    for (let i = 0; i < n; i++) {
+      const prev = pts[(i - 1 + n) % n];
+      const curr = pts[i];
+      const next = pts[(i + 1) % n];
+      const inX = curr.x + (prev.x - curr.x) * r;
+      const inY = curr.y + (prev.y - curr.y) * r;
+      const outX = curr.x + (next.x - curr.x) * r;
+      const outY = curr.y + (next.y - curr.y) * r;
+      if (i === 0) ctx.moveTo(inX, inY);
+      else ctx.lineTo(inX, inY);
+      ctx.quadraticCurveTo(curr.x, curr.y, outX, outY);
+    }
     ctx.closePath();
   }
 
+  /**
+   * Rendert den echt 3D-projizierten, nahtlos abgerundeten Eiswürfel:
+   * - 8 gemeinsame 3D-Eckpunkte mit organischem 3D-Schmelz-Morphing (flacht ab, verjüngt oben, rundet ab)
+   * - Durchscheinende innere 3D-Rückkanten (echte Kristallglas-Optik!)
+   * - 3 klar definierte, nahtlos verbundene 3D-Flächen (Oberseite, linke Front, rechte Flanke)
+   */
   _renderUnifiedIceCube(ctx, cx, surfaceY, w, h, progress) {
     const p = this.physics;
-    const hw = w * 0.5;
-    const baseY = surfaceY + h * 0.05;
-    const topY = baseY - h;
+    const melt = Math.pow(progress, 0.72);
+    const rx = w * 0.44;
+    const rz = w * 0.44;
+    const baseY = surfaceY - rz * 0.14;
+
+    // Organische 3D-Schmelz-Verformung:
+    // Oben zieht sich der Würfel beim Schmelzen leicht konisch ein, rechts-hinten schmilzt er leicht tiefer
+    const topScale = 1 - (0.04 + melt * 0.24);
+    const asymDrop = Math.sin(progress * Math.PI) * h * 0.12;
+    const bevel = 0.11 + melt * 0.28; // von kantigem 3D-Eiswürfel -> rundes geschmolzenes 3D-Kissen
+
+    // 8 gemeinsame 3D-Eckpunkte (Boden y=0, Deckfläche y=h)
+    const bBL = this._project3D(-rx, 0, -rz, cx, baseY);
+    const bBR = this._project3D(rx, 0, -rz, cx, baseY);
+    const bFR = this._project3D(rx, 0, rz, cx, baseY);
+    const bFL = this._project3D(-rx, 0, rz, cx, baseY);
+
+    const tBL = this._project3D(-rx * topScale, h * (1 - melt * 0.04), -rz * topScale, cx, baseY);
+    const tBR = this._project3D(rx * topScale, h - asymDrop, -rz * topScale, cx, baseY);
+    const tFR = this._project3D(rx * topScale, h - asymDrop * 0.45, rz * topScale, cx, baseY);
+    const tFL = this._project3D(-rx * topScale, h, rz * topScale, cx, baseY);
+
+    const outerHull = [tBL, tBR, bBR, bFR, bFL, tFL];
+    const topFace = [tBL, tBR, tFR, tFL];
+    const leftFrontFace = [tFL, tFR, bFR, bFL];
+    const rightSideFace = [tFR, tBR, bBR, bFR];
+
+    const center3D = this._project3D(0, h * 0.48, 0, cx, baseY);
+    const minY = Math.min(tBL.y, tBR.y, tFR.y, tFL.y);
+    const maxY = Math.max(bBL.y, bBR.y, bFR.y, bFL.y);
 
     ctx.save();
 
-    // 1. Einheitlicher äußerer Eis-Körper (alles weitere wird exakt hierauf geclippt!)
-    this._traceUnifiedIceContour(ctx, cx, surfaceY, w, h, progress);
-
-    // Transluzenter arktischer Glas-Eis-Grundkörper
-    const bodyGrad = ctx.createLinearGradient(cx - hw, topY, cx + hw, baseY);
-    bodyGrad.addColorStop(0, 'rgba(226, 250, 255, 0.78)');
-    bodyGrad.addColorStop(0.28, 'rgba(148, 224, 252, 0.54)');
-    bodyGrad.addColorStop(0.68, 'rgba(66, 162, 214, 0.56)');
-    bodyGrad.addColorStop(1, 'rgba(28, 96, 148, 0.72)');
-    ctx.fillStyle = bodyGrad;
+    // 1. Einheitliche abgerundete 3D-Außenkontur als Clip-Maske (garantiert 0 Lücken!)
+    this._traceRoundedPoly(ctx, outerHull, bevel);
+    const baseGlass = ctx.createLinearGradient(tFL.x, minY, bBR.x, maxY);
+    baseGlass.addColorStop(0, 'rgba(220, 248, 255, 0.72)');
+    baseGlass.addColorStop(0.45, 'rgba(122, 208, 244, 0.56)');
+    baseGlass.addColorStop(1, 'rgba(26, 94, 146, 0.74)');
+    ctx.fillStyle = baseGlass;
     ctx.fill();
 
     ctx.save();
     ctx.clip();
 
-    // 2. Nahtlose 3D-Oberflächen-Facette (verleiht echte Würfel-Tiefe ohne getrennte Kanten!)
-    const facetVisibility = Math.max(0.18, 1 - progress * 0.72);
-    const topFacetH = h * (0.28 + progress * 0.1);
-    const topFacetGrad = ctx.createLinearGradient(cx - hw * 0.4, topY, cx + hw * 0.2, topY + topFacetH * 1.15);
-    topFacetGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.56 * facetVisibility).toFixed(3)})`);
-    topFacetGrad.addColorStop(0.55, `rgba(210, 245, 255, ${(0.24 * facetVisibility).toFixed(3)})`);
-    topFacetGrad.addColorStop(1, 'rgba(140, 220, 250, 0)');
-    ctx.fillStyle = topFacetGrad;
+    // 2. Durchscheinende 3D-Rückkanten im transparenten Eis (stärkstes 3D-Tiefensignal!)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(205, 245, 255, 0.24)';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.ellipse(cx - hw * 0.04, topY + topFacetH * 0.46, hw * 0.88, topFacetH * 0.62, -0.06, 0, Math.PI * 2);
+    ctx.moveTo(tBL.x, tBL.y);
+    ctx.lineTo(bBL.x, bBL.y);
+    ctx.lineTo(bFL.x, bFL.y);
+    ctx.moveTo(bBL.x, bBL.y);
+    ctx.lineTo(bBR.x, bBR.y);
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Linke Vorderfläche (helles, lichtdurchflutetes Gletscher-Aqua)
+    this._traceRoundedPoly(ctx, leftFrontFace, bevel * 0.35);
+    const lfGrad = ctx.createLinearGradient(tFL.x, tFL.y, bFR.x, bFR.y);
+    lfGrad.addColorStop(0, 'rgba(218, 248, 255, 0.52)');
+    lfGrad.addColorStop(0.5, 'rgba(126, 212, 246, 0.34)');
+    lfGrad.addColorStop(1, 'rgba(48, 138, 192, 0.44)');
+    ctx.fillStyle = lfGrad;
     ctx.fill();
 
-    // 3. Nahtlose rechte 3D-Schattierungsflanke (sanfte interne Tiefenbrechung)
-    const rightShade = ctx.createLinearGradient(cx + hw * 0.12, 0, cx + hw * 1.05, 0);
-    rightShade.addColorStop(0, 'rgba(18, 72, 118, 0)');
-    rightShade.addColorStop(0.52, `rgba(22, 86, 138, ${(0.32 * facetVisibility + 0.14).toFixed(3)})`);
-    rightShade.addColorStop(1, 'rgba(10, 46, 82, 0.52)');
-    ctx.fillStyle = rightShade;
-    ctx.fillRect(cx, topY - 10, hw * 1.2, h + 30);
+    // 4. Rechte 3D-Seitenfläche (tieferes arktisches Blau-Cyan -> sofort klare 3D-Körperlichkeit!)
+    this._traceRoundedPoly(ctx, rightSideFace, bevel * 0.35);
+    const rsGrad = ctx.createLinearGradient(tFR.x, tFR.y, bBR.x, bBR.y);
+    rsGrad.addColorStop(0, 'rgba(84, 184, 228, 0.44)');
+    rsGrad.addColorStop(0.55, 'rgba(34, 118, 174, 0.54)');
+    rsGrad.addColorStop(1, 'rgba(14, 62, 108, 0.68)');
+    ctx.fillStyle = rsGrad;
+    ctx.fill();
 
-    // 4. Frostig-weißer Innenkern aus eingeschlossener Luft (klärt sich beim Schmelzen auf!)
+    // 5. Obere 3D-Deckfläche (helles Studio-Oberlicht, sanft abgerundet beim Schmelzen)
+    this._traceRoundedPoly(ctx, topFace, bevel * 0.45);
+    const topGrad = ctx.createLinearGradient(tBL.x, tBL.y, tFR.x, tFR.y);
+    topGrad.addColorStop(0, 'rgba(250, 254, 255, 0.78)');
+    topGrad.addColorStop(0.52, 'rgba(202, 242, 255, 0.56)');
+    topGrad.addColorStop(1, 'rgba(138, 218, 248, 0.42)');
+    ctx.fillStyle = topGrad;
+    ctx.fill();
+
+    // 6. Frostig-weißer 3D-Luftkern im Zentrum (klärt sich beim Schmelzen auf!)
     if (p.frostCoreOpacity > 0.02) {
-      const coreCx = cx - hw * 0.05;
-      const coreCy = topY + h * 0.52;
-      const coreR = Math.min(hw, h * 0.55) * (0.68 * p.frostCoreOpacity + 0.12);
-      const coreGrad = ctx.createRadialGradient(coreCx, coreCy, coreR * 0.08, coreCx, coreCy, coreR);
-      coreGrad.addColorStop(0, `rgba(246, 253, 255, ${(0.56 * p.frostCoreOpacity).toFixed(3)})`);
-      coreGrad.addColorStop(0.5, `rgba(204, 242, 255, ${(0.24 * p.frostCoreOpacity).toFixed(3)})`);
+      const coreR = Math.min(w, h) * (0.34 * p.frostCoreOpacity + 0.06);
+      const coreGrad = ctx.createRadialGradient(center3D.x, center3D.y, coreR * 0.08, center3D.x, center3D.y, coreR);
+      coreGrad.addColorStop(0, `rgba(248, 254, 255, ${(0.58 * p.frostCoreOpacity).toFixed(3)})`);
+      coreGrad.addColorStop(0.55, `rgba(204, 242, 255, ${(0.22 * p.frostCoreOpacity).toFixed(3)})`);
       coreGrad.addColorStop(1, 'rgba(165, 226, 250, 0)');
       ctx.fillStyle = coreGrad;
       ctx.beginPath();
-      ctx.ellipse(coreCx, coreCy, coreR * 1.12, coreR * 0.88, 0.12, 0, Math.PI * 2);
+      ctx.ellipse(center3D.x, center3D.y, coreR * 1.15, coreR * 0.85, -0.1, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 5. Eingefrorene Luftbläschen & feine innere Lichtbrechungs-Risse
+    // Eingefrorene Luftbläschen & feine innere Lichtbrechungs-Risse
     for (let i = 0; i < p.bubbles.length; i++) {
       const b = p.bubbles[i];
-      const bx = cx + b.x * w;
-      const by = topY + h * 0.54 + b.y * h;
+      const bx = center3D.x + b.x * w * 0.85;
+      const by = center3D.y + b.y * h * 0.82;
       const br = Math.max(0.65, b.r * Math.min(w, h));
       ctx.fillStyle = `rgba(248, 254, 255, ${(b.alpha * (0.35 + p.frostCoreOpacity * 0.65)).toFixed(3)})`;
       ctx.beginPath();
@@ -509,58 +529,86 @@ export class IceCubeScene {
       ctx.fill();
     }
 
-    ctx.strokeStyle = `rgba(242, 252, 255, ${(0.26 * (0.4 + p.frostCoreOpacity * 0.6)).toFixed(3)})`;
+    ctx.strokeStyle = `rgba(242, 252, 255, ${(0.28 * (0.4 + p.frostCoreOpacity * 0.6)).toFixed(3)})`;
     ctx.lineWidth = 0.9;
     for (let i = 0; i < p.cracks.length; i++) {
       const c = p.cracks[i];
       ctx.beginPath();
-      ctx.moveTo(cx + c.x0 * w, topY + h * 0.52 + c.y0 * h);
+      ctx.moveTo(center3D.x + c.x0 * w * 0.78, center3D.y + c.y0 * h * 0.78);
       ctx.quadraticCurveTo(
-        cx + c.xm * w,
-        topY + h * 0.52 + c.ym * h,
-        cx + c.x1 * w,
-        topY + h * 0.52 + c.y1 * h
+        center3D.x + c.xm * w * 0.78,
+        center3D.y + c.ym * h * 0.78,
+        center3D.x + c.x1 * w * 0.78,
+        center3D.y + c.y1 * h * 0.78
       );
       ctx.stroke();
     }
 
-    // 6. Helles internes Kaustik-Leuchten entlang der nassen Bodenkante (typisch für echtes Eis!)
-    const bottomCaustic = ctx.createLinearGradient(0, baseY - h * 0.24, 0, baseY + h * 0.12);
-    bottomCaustic.addColorStop(0, 'rgba(180, 242, 255, 0)');
-    bottomCaustic.addColorStop(0.65, 'rgba(195, 246, 255, 0.34)');
-    bottomCaustic.addColorStop(1, 'rgba(240, 252, 255, 0.52)');
-    ctx.fillStyle = bottomCaustic;
-    ctx.fillRect(cx - hw * 1.1, baseY - h * 0.24, w * 1.2, h * 0.4);
-
-    // 7. Scharfe feuchte Studio-Glanzlichter auf Schulter & linker Flanke
-    const leftSheen = ctx.createLinearGradient(cx - hw, topY, cx - hw * 0.15, topY + h * 0.65);
-    leftSheen.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
-    leftSheen.addColorStop(0.32, 'rgba(255, 255, 255, 0.14)');
-    leftSheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = leftSheen;
+    // 7. Scharfe feuchte 3D-Glanzkanten entlang des vorderen Y-Grats (Oberkante & vordere Mittelkante!)
+    const ridgeAlpha = Math.max(0.28, 0.82 - melt * 0.42);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${ridgeAlpha.toFixed(3)})`;
+    ctx.lineWidth = Math.max(1.2, 2.2 - melt * 0.6);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.ellipse(cx - hw * 0.48, topY + h * 0.24, hw * 0.26, h * 0.34, 0.28, 0, Math.PI * 2);
+    ctx.moveTo(tFL.x + (tFR.x - tFL.x) * 0.14, tFL.y + (tFR.y - tFL.y) * 0.14);
+    ctx.lineTo(tFR.x, tFR.y);
+    ctx.lineTo(tBR.x + (tFR.x - tBR.x) * 0.14, tBR.y + (tFR.y - tBR.y) * 0.14);
+    ctx.stroke();
+
+    // Vertikale vordere 3D-Kante (tFR -> bFR)
+    const vertRidgeGrad = ctx.createLinearGradient(tFR.x, tFR.y, bFR.x, bFR.y);
+    vertRidgeGrad.addColorStop(0, `rgba(255, 255, 255, ${(ridgeAlpha * 0.95).toFixed(3)})`);
+    vertRidgeGrad.addColorStop(0.55, `rgba(218, 248, 255, ${(ridgeAlpha * 0.42).toFixed(3)})`);
+    vertRidgeGrad.addColorStop(1, 'rgba(200, 244, 255, 0.25)');
+    ctx.strokeStyle = vertRidgeGrad;
+    ctx.lineWidth = Math.max(1.1, 1.9 - melt * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(tFR.x, tFR.y);
+    ctx.lineTo(bFR.x, bFR.y);
+    ctx.stroke();
+
+    // Knackiger Glanzpunkt direkt an der vorderen 3D-Ecke tFR
+    const cornerGlow = ctx.createRadialGradient(tFR.x, tFR.y, 0.5, tFR.x, tFR.y, Math.max(6, w * 0.16));
+    cornerGlow.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+    cornerGlow.addColorStop(0.45, 'rgba(225, 250, 255, 0.28)');
+    cornerGlow.addColorStop(1, 'rgba(225, 250, 255, 0)');
+    ctx.fillStyle = cornerGlow;
+    ctx.beginPath();
+    ctx.arc(tFR.x, tFR.y, Math.max(6, w * 0.16), 0, Math.PI * 2);
     ctx.fill();
 
-    // Knackiger kleiner weißer Wasser-Glanzpunkt oben links
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    // 8. Helles Kaustik-Leuchten entlang der nassen Bodenkante (bFL -> bFR -> bBR)
+    ctx.strokeStyle = 'rgba(222, 250, 255, 0.55)';
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
-    ctx.ellipse(cx - hw * 0.44, topY + h * 0.18, Math.max(1.8, hw * 0.12), Math.max(1.2, h * 0.055), -0.32, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(bFL.x, bFL.y - 1);
+    ctx.lineTo(bFR.x, bFR.y - 1);
+    ctx.lineTo(bBR.x, bBR.y - 1);
+    ctx.stroke();
 
-    // 8. Ablaufende Schmelzwasser-Tropfen auf der glänzenden Eisfläche
+    // 9. Ablaufende Schmelzwasser-Tropfen auf der linken & rechten 3D-Fläche
     for (let i = 0; i < p.drops.length; i++) {
       const d = p.drops[i];
-      const dx = cx + d.xNorm * hw * 0.85;
-      const dy = topY + h * d.yFrac;
+      const onRight = d.xNorm > 0.15;
+      const u = onRight ? (d.xNorm - 0.15) / 0.35 : (d.xNorm + 0.4) / 0.55;
+      const clampedU = Math.max(0.1, Math.min(0.9, u));
+      const topPt = onRight
+        ? { x: tFR.x + (tBR.x - tFR.x) * clampedU, y: tFR.y + (tBR.y - tFR.y) * clampedU }
+        : { x: tFL.x + (tFR.x - tFL.x) * clampedU, y: tFL.y + (tFR.y - tFL.y) * clampedU };
+      const botPt = onRight
+        ? { x: bFR.x + (bBR.x - bFR.x) * clampedU, y: bFR.y + (bBR.y - bFR.y) * clampedU }
+        : { x: bFL.x + (bFR.x - bFL.x) * clampedU, y: bFL.y + (bFR.y - bFL.y) * clampedU };
+
+      const dx = topPt.x + (botPt.x - topPt.x) * d.yFrac;
+      const dy = topPt.y + (botPt.y - topPt.y) * d.yFrac;
       const dr = d.size * Math.max(0.55, p.cubeScale);
 
-      ctx.fillStyle = 'rgba(222, 250, 255, 0.85)';
+      ctx.fillStyle = 'rgba(225, 250, 255, 0.88)';
       ctx.beginPath();
-      ctx.ellipse(dx, dy, dr * 0.7, dr * 1.15, 0, 0, Math.PI * 2);
+      ctx.ellipse(dx, dy, dr * 0.7, dr * 1.18, 0, 0, Math.PI * 2);
       ctx.fill();
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
       ctx.beginPath();
       ctx.arc(dx - dr * 0.18, dy - dr * 0.28, dr * 0.26, 0, Math.PI * 2);
       ctx.fill();
@@ -568,12 +616,12 @@ export class IceCubeScene {
 
     ctx.restore();
 
-    // 9. Feiner kristallklarer Fresnel-Außenrand rund um die gesamte einheitliche Eisform
-    this._traceUnifiedIceContour(ctx, cx, surfaceY, w, h, progress);
-    const rimGrad = ctx.createLinearGradient(cx - hw, topY, cx + hw, baseY);
-    rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0.78)');
-    rimGrad.addColorStop(0.45, 'rgba(188, 240, 255, 0.42)');
-    rimGrad.addColorStop(1, 'rgba(224, 250, 255, 0.65)');
+    // 10. Gestochen scharfer kristallklarer Außen-Fresnel-Rand rund um die 3D-Kontur
+    this._traceRoundedPoly(ctx, outerHull, bevel);
+    const rimGrad = ctx.createLinearGradient(tBL.x, minY, bBR.x, maxY);
+    rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0.82)');
+    rimGrad.addColorStop(0.5, 'rgba(190, 240, 255, 0.48)');
+    rimGrad.addColorStop(1, 'rgba(218, 248, 255, 0.68)');
     ctx.strokeStyle = rimGrad;
     ctx.lineWidth = 1.45;
     ctx.stroke();

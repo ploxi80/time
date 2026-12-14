@@ -4,7 +4,7 @@
  * GitHub-Pages-Updates sofort den 10-Minuten-HTTP-Cache umgehen.
  */
 
-const CACHE_NAME = 'visual-timer-v8';
+const CACHE_NAME = 'visual-timer-v9';
 
 const PRECACHE_ASSETS = [
   './',
