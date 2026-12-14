@@ -4,15 +4,19 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#050507">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Visual Timer">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="description" content="Visual Timer — Hochperformante Sanduhr- und Kerzen-App für Smartphones im Hochformat.">
   <title>Visual Timer</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2307070a'/%3E%3Cpath d='M18 12h28M18 52h28M22 12v7c0 6 10 9 10 13s-10 7-10 13v7M42 12v7c0 6-10 9-10 13s10 7 10 13v7' stroke='%23e2b675' stroke-width='3' stroke-linecap='round' fill='none'/%3E%3Cpath d='M25 46l7-7 7 7H25z' fill='%23e2b675'/%3E%3C/svg%3E">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <main class="app-shell" id="appShell" data-mode="hourglass" data-state="idle">
+  <main class="app-shell" id="appShell" data-mode="hourglass" data-state="idle" data-locked="true">
     <!-- Haupt-Rendering-Bühne (60 FPS Canvas mit DPR-Scaling) -->
     <canvas id="stage" class="stage-canvas" aria-label="Visueller Timer"></canvas>
 
@@ -168,8 +172,60 @@
           <button type="button" id="btnApplyTime" class="sheet-btn sheet-btn--secondary">Übernehmen</button>
           <button type="button" id="btnStartFromPicker" class="sheet-btn sheet-btn--primary">Starten</button>
         </div>
+
+        <div class="sheet-privacy-footer">
+          <a href="./datenschutz.html" class="privacy-link">Datenschutzerklärung</a>
+        </div>
       </section>
     </div>
+
+    <!-- Passwort-Splashscreen (PBKDF2-SHA-256 Hash-Prüfung) -->
+    <section class="auth-splash" id="authSplash" aria-label="Zugangsschutz">
+      <div class="auth-card">
+        <img src="./icons/icon-192.png" alt="Visual Timer Icon" class="auth-emblem" width="82" height="82">
+        <h1 class="auth-title">Visual Timer</h1>
+        <p class="auth-subtitle">Zugangscode eingeben</p>
+
+        <div class="pin-dots" id="authDots" aria-label="Eingegebene Ziffern">
+          <span class="pin-dot"></span>
+          <span class="pin-dot"></span>
+          <span class="pin-dot"></span>
+          <span class="pin-dot"></span>
+        </div>
+
+        <p class="auth-error" id="authError" role="alert" aria-live="polite"></p>
+
+        <div class="pin-keypad" id="authKeypad" aria-label="Ziffernfeld">
+          <button type="button" class="pin-key" data-key="1">1</button>
+          <button type="button" class="pin-key" data-key="2">2</button>
+          <button type="button" class="pin-key" data-key="3">3</button>
+          <button type="button" class="pin-key" data-key="4">4</button>
+          <button type="button" class="pin-key" data-key="5">5</button>
+          <button type="button" class="pin-key" data-key="6">6</button>
+          <button type="button" class="pin-key" data-key="7">7</button>
+          <button type="button" class="pin-key" data-key="8">8</button>
+          <button type="button" class="pin-key" data-key="9">9</button>
+          <button type="button" class="pin-key pin-key--util" data-key="clear" aria-label="Eingabe löschen">C</button>
+          <button type="button" class="pin-key" data-key="0">0</button>
+          <button type="button" class="pin-key pin-key--util" data-key="back" aria-label="Letzte Ziffer entfernen">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9.5 6.5h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9l-5.5-5.5 5.5-5.5Z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>
+              <path d="M12.5 10l4 4M16.5 10l-4 4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <label class="auth-remember">
+          <input type="checkbox" id="authRemember">
+          <span class="auth-remember-box" aria-hidden="true"></span>
+          <span>Auf diesem Gerät merken</span>
+        </label>
+      </div>
+
+      <footer class="auth-footer">
+        <a href="./datenschutz.html" class="privacy-link">Datenschutzerklärung</a>
+      </footer>
+    </section>
   </main>
 
   <script type="module" src="./js/app.js"></script>

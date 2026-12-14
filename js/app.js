@@ -3,6 +3,7 @@ import { WakeLockController, FullscreenController } from './wake-fullscreen.js';
 import { AudioEngine } from './audio.js';
 import { HourglassScene } from './hourglass.js';
 import { CandleScene } from './candle.js';
+import { AuthGate } from './auth.js';
 
 const DEFAULT_DURATION_MS = 5 * 60 * 1000; // 5 Minuten Standard
 const MAX_DPR = 2.5; // Gestochen scharf auf Retina/OLED bei konstanten 60 FPS
@@ -50,6 +51,15 @@ class VisualTimerApp {
     this.wakeLock = new WakeLockController((active) => {
       this.wakeBadge.classList.toggle('is-active', active);
     });
+
+    this.authSplash = document.getElementById('authSplash');
+    this.authGate = this.authSplash
+      ? new AuthGate({
+          shellEl: this.shell,
+          splashEl: this.authSplash,
+          onUnlocked: () => this._pokeHud(),
+        })
+      : null;
 
     this.timer = new TimerEngine({
       durationMs: DEFAULT_DURATION_MS,
@@ -629,7 +639,16 @@ class VisualTimerApp {
   }
 }
 
-// App initialisieren
+// App & PWA Service Worker initialisieren
 window.addEventListener('DOMContentLoaded', () => {
   new VisualTimerApp();
+
+  if (
+    'serviceWorker' in navigator &&
+    (location.protocol === 'https:' ||
+      location.hostname === 'localhost' ||
+      location.hostname === '127.0.0.1')
+  ) {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  }
 });

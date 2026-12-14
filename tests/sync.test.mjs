@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { TimerEngine } from '../js/timer-engine.js';
 import { HourglassPhysics } from '../js/hourglass.js';
 import { CandlePhysics } from '../js/candle.js';
+import { derivePinHash, pbkdf2Sha256Fallback, verifyPin } from '../js/auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -168,8 +169,11 @@ test('GitHub Pages Kompatibilität: Keine absoluten Root-Pfade und .nojekyll vor
 
   const filesToCheck = [
     'index.html',
+    'datenschutz.html',
     'style.css',
+    'sw.js',
     'js/app.js',
+    'js/auth.js',
     'js/timer-engine.js',
     'js/wake-fullscreen.js',
     'js/audio.js',
@@ -190,4 +194,50 @@ test('GitHub Pages Kompatibilität: Keine absoluten Root-Pfade und .nojekyll vor
       `Absoluter CSS-url()-Pfad in ${relPath} gefunden`
     );
   }
+});
+
+test('PWA-Konfiguration: Manifest, Service Worker, Datenschutzerklärung & echte PNG-Icons', () => {
+  const manifestPath = path.join(ROOT, 'manifest.webmanifest');
+  assert.equal(fs.existsSync(manifestPath), true, 'manifest.webmanifest fehlt');
+  assert.equal(fs.existsSync(path.join(ROOT, 'sw.js')), true, 'sw.js fehlt');
+  assert.equal(fs.existsSync(path.join(ROOT, 'datenschutz.html')), true, 'datenschutz.html fehlt');
+
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  assert.equal(manifest.start_url, './');
+  assert.equal(manifest.scope, './');
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 3);
+
+  const expectedPngs = [
+    ['icons/icon-192.png', 192, 192],
+    ['icons/icon-512.png', 512, 512],
+    ['icons/icon-512-maskable.png', 512, 512],
+    ['icons/apple-touch-icon.png', 180, 180],
+  ];
+
+  for (const [rel, expW, expH] of expectedPngs) {
+    const buf = fs.readFileSync(path.join(ROOT, rel));
+    assert.equal(buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), true, `${rel} ist kein gültiges PNG`);
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    assert.equal(width, expW, `${rel} Breite falsch`);
+    assert.equal(height, expH, `${rel} Höhe falsch`);
+  }
+});
+
+test('Auth PBKDF2-SHA-256: Web Crypto & Fallback liefern identischen Hash und lehnen falsche PINs ab', async () => {
+  const sampleSalt = '00112233445566778899aabbccddeeff';
+  const webCryptoHex = await derivePinHash('0000', sampleSalt, 1000);
+  const fallbackBytes = pbkdf2Sha256Fallback(
+    new TextEncoder().encode('0000'),
+    Buffer.from(sampleSalt, 'hex'),
+    1000
+  );
+  const fallbackHex = Buffer.from(fallbackBytes).toString('hex');
+
+  assert.equal(webCryptoHex.length, 64);
+  assert.equal(webCryptoHex, fallbackHex, 'PBKDF2 Fallback weicht von Web Crypto ab');
+  assert.equal(await verifyPin('0000'), false);
+  assert.equal(await verifyPin('1234'), false);
+  assert.equal(await verifyPin('99'), false);
 });
