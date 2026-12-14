@@ -42,6 +42,19 @@ const LEAF_GROWTH_SPAN = 0.28;   // Einheitliche, gleichmäßige Wachstumsdauer 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5)); // 137.507764° (echte Vogel-Phyllotaxis)
 
 /**
+ * Stetiger Wachstumsfaktor [0..1] für einzelne gelbe Sonnenblumen-Zungenblüten:
+ * Startet garantiert bei exakt 0.000 ohne Sprung-Offset und erreicht exakt 1.000 bei bloomOpen === 1.
+ */
+export function computeSunflowerPetalFactor(budGrowth, bloomOpen, openDelay, isFront) {
+  const peek = isFront
+    ? smoothstep(0.66, 1.0, budGrowth) * 0.14
+    : smoothstep(0.55, 0.98, budGrowth) * 0.18;
+  const span = isFront ? 0.8 : 0.78;
+  const open = smoothstep(openDelay, Math.min(1, openDelay + span), bloomOpen);
+  return peek + (1 - peek) * open;
+}
+
+/**
  * Headless-fähige botanische Wachstums-Physik exakt synchronisiert auf progress [0..1].
  */
 export class FlowerPhysics {
@@ -692,8 +705,8 @@ export class FlowerScene {
    * Zeichnet ein einzelnes, lanzettförmiges, fein längsgeripptes Sonnenblumen-Zungenblütenblatt
    * mit Honig-Ocker-Basis, leuchtend goldgelbem Körper, feiner Mittelrinne & Sonnenlicht-Kante.
    */
-  _drawSunflowerPetal(ctx, len, halfW, bend, isFront, shade) {
-    if (len < 0.8 || halfW < 0.3) return;
+  _drawSunflowerPetal(ctx, len, halfW, bend, isFront, shade, growth = 1) {
+    if (len < 0.12 || halfW < 0.06) return;
 
     const bendY = bend * len * 0.26;
     const grad = ctx.createLinearGradient(0, 0, len, bendY);
@@ -740,29 +753,38 @@ export class FlowerScene {
       ctx.fill();
     }
 
-    // Charakteristische längs verlaufende Doppel-Falte / Mittelrinne echter Sonnenblumenblätter
-    ctx.strokeStyle = isFront ? 'rgba(182, 86, 4, 0.26)' : 'rgba(130, 56, 2, 0.28)';
-    ctx.lineWidth = Math.max(0.45, halfW * 0.14);
-    ctx.beginPath();
-    ctx.moveTo(len * 0.06, -halfW * 0.12);
-    ctx.quadraticCurveTo(len * 0.5, -halfW * 0.18 + bendY * 0.48, len * 0.9, bendY * 0.9);
-    ctx.stroke();
-
-    ctx.strokeStyle = isFront ? 'rgba(255, 250, 196, 0.42)' : 'rgba(255, 238, 160, 0.28)';
-    ctx.lineWidth = Math.max(0.45, halfW * 0.15);
-    ctx.beginPath();
-    ctx.moveTo(len * 0.1, halfW * 0.1);
-    ctx.quadraticCurveTo(len * 0.52, halfW * 0.16 + bendY * 0.5, len * 0.92, bendY * 0.92);
-    ctx.stroke();
-
-    // Zarte parallele Aderlinien
-    ctx.strokeStyle = isFront ? 'rgba(255, 245, 180, 0.22)' : 'rgba(255, 230, 140, 0.14)';
-    ctx.lineWidth = 0.55;
-    for (const s of [-0.42, 0.42]) {
+    // Charakteristische längs verlaufende Doppel-Falte & Adern blenden sanft mit growth ein
+    const detailFade = smoothstep(0.08, 0.35, growth);
+    if (detailFade > 0.01) {
+      ctx.strokeStyle = isFront
+        ? `rgba(182, 86, 4, ${(0.26 * detailFade).toFixed(3)})`
+        : `rgba(130, 56, 2, ${(0.28 * detailFade).toFixed(3)})`;
+      ctx.lineWidth = Math.max(0.2, halfW * 0.14);
       ctx.beginPath();
-      ctx.moveTo(len * 0.12, halfW * s * 0.35);
-      ctx.quadraticCurveTo(len * 0.54, halfW * s * 0.85 + bendY * 0.5, len * 0.88, halfW * s * 0.25 + bendY * 0.88);
+      ctx.moveTo(len * 0.06, -halfW * 0.12);
+      ctx.quadraticCurveTo(len * 0.5, -halfW * 0.18 + bendY * 0.48, len * 0.9, bendY * 0.9);
       ctx.stroke();
+
+      ctx.strokeStyle = isFront
+        ? `rgba(255, 250, 196, ${(0.42 * detailFade).toFixed(3)})`
+        : `rgba(255, 238, 160, ${(0.28 * detailFade).toFixed(3)})`;
+      ctx.lineWidth = Math.max(0.2, halfW * 0.15);
+      ctx.beginPath();
+      ctx.moveTo(len * 0.1, halfW * 0.1);
+      ctx.quadraticCurveTo(len * 0.52, halfW * 0.16 + bendY * 0.5, len * 0.92, bendY * 0.92);
+      ctx.stroke();
+
+      // Zarte parallele Aderlinien
+      ctx.strokeStyle = isFront
+        ? `rgba(255, 245, 180, ${(0.22 * detailFade).toFixed(3)})`
+        : `rgba(255, 230, 140, ${(0.14 * detailFade).toFixed(3)})`;
+      ctx.lineWidth = Math.max(0.2, 0.55 * growth);
+      for (const s of [-0.42, 0.42]) {
+        ctx.beginPath();
+        ctx.moveTo(len * 0.12, halfW * s * 0.35);
+        ctx.quadraticCurveTo(len * 0.54, halfW * s * 0.85 + bendY * 0.5, len * 0.88, halfW * s * 0.25 + bendY * 0.88);
+        ctx.stroke();
+      }
     }
   }
 
@@ -824,8 +846,8 @@ export class FlowerScene {
     ctx.translate(x, y);
     ctx.rotate(this.physics.sway * 0.18);
 
-    // 1. Warmer goldener Sonnenlicht-Heiligenschein beim Aufblühen
-    if (bloomOpen > 0.04) {
+    // 1. Warmer goldener Sonnenlicht-Heiligenschein beim Aufblühen (stetig ab 0.000)
+    if (bloomOpen > 0.001) {
       const auraR = 78 * (0.55 + bloomOpen * 0.65) * headScale;
       const aura = ctx.createRadialGradient(0, headY, 4, 0, headY, auraR);
       aura.addColorStop(0, `rgba(255, 224, 112, ${(0.34 * bloomOpen).toFixed(3)})`);
@@ -854,59 +876,61 @@ export class FlowerScene {
     ctx.translate(0, headY);
     ctx.scale(1, tiltY);
 
-    // 3. Hinterer Kranz grüner Hüllblätter (spitzen beim Aufblühen zwischen den gelben Blättern hervor)
+    // 3. Hinterer Kranz grüner Hüllblätter (stetig ab 0.000, auch der innere Ring ohne Sprung!)
     const bractOpen = smoothstep(0.0, 0.85, bloomOpen);
+    const innerBractScale = smoothstep(0.15, 0.65, bloomOpen);
     for (let i = 0; i < this._bracts.length; i++) {
       const b = this._bracts[i];
-      if (b.ring === 1 && bloomOpen < 0.35) continue; // Innerer Kranz umschließt vorne die geschlossene Knospe
-      const bractLen = (15 + bractOpen * 16) * s * b.lenScale;
-      const bractW = (5.2 + bractOpen * 2.2) * s * b.wScale;
+      const ringScale = b.ring === 0 ? 1 : innerBractScale;
+      if (ringScale <= 0.002) continue;
+
+      const bractLen = (15 + bractOpen * 16) * s * b.lenScale * ringScale;
+      const bractW = (5.2 + bractOpen * 2.2) * s * b.wScale * ringScale;
 
       ctx.save();
+      if (ringScale < 0.999) ctx.globalAlpha *= Math.min(1, ringScale * 3);
       ctx.rotate(b.angle);
       ctx.translate(discR * (0.45 + bractOpen * 0.42), 0);
       this._drawInvolucralBract(ctx, bractLen, bractW, b.curve, b.ring === 0);
       ctx.restore();
     }
 
-    // 4. Hinterer Ring aus 18 gold-ockerfarbenen Zungenblüten (öffnen leicht vor dem vorderen Ring)
-    const outerReach = smoothstep(0.0, 0.9, bloomOpen);
-    if (outerReach > 0.005 || budGrowth > 0.55) {
-      const peek = smoothstep(0.55, 1.0, budGrowth) * 0.16;
-      const effOpen = Math.max(peek, outerReach);
-      for (let i = 0; i < this._backPetals.length; i++) {
-        const pt = this._backPetals[i];
-        const localOpen = Math.max(peek, smoothstep(pt.openDelay, Math.min(1, pt.openDelay + 0.78), bloomOpen));
-        const pLen = (12 + localOpen * 32) * s * pt.lenScale;
-        const pW = (3.4 + localOpen * 4.5) * s * pt.wScale;
-        const baseR = discR * (0.58 + effOpen * 0.36);
+    // 4. Hinterer Ring aus 18 gold-ockerfarbenen Zungenblüten — wächst garantiert ab exakt 0 px!
+    for (let i = 0; i < this._backPetals.length; i++) {
+      const pt = this._backPetals[i];
+      const g = computeSunflowerPetalFactor(budGrowth, bloomOpen, pt.openDelay, false);
+      if (g <= 1e-4) continue;
 
-        ctx.save();
-        ctx.rotate(pt.angle);
-        ctx.translate(baseR, 0);
-        this._drawSunflowerPetal(ctx, pLen, pW, pt.bend, false, pt.shade);
-        ctx.restore();
-      }
+      const pLen = 44 * g * s * pt.lenScale;
+      const pW = 7.9 * Math.pow(g, 0.82) * s * pt.wScale;
+      const baseR = discR * (0.42 + g * 0.52);
+
+      ctx.save();
+      ctx.globalAlpha *= Math.min(1, g * 5);
+      ctx.rotate(pt.angle);
+      ctx.translate(baseR, 0);
+      this._drawSunflowerPetal(ctx, pLen, pW, pt.bend, false, pt.shade, g);
+      ctx.restore();
     }
 
-    // 5. Vorderer Ring aus 18 versetzten, leuchtend sonnengelben Zungenblüten mit plastischem Schatten
-    if (bloomOpen > 0.01 || budGrowth > 0.65) {
-      const peekFront = smoothstep(0.65, 1.0, budGrowth) * 0.12;
-      for (let i = 0; i < this._frontPetals.length; i++) {
-        const pt = this._frontPetals[i];
-        const localOpen = Math.max(peekFront, smoothstep(pt.openDelay, Math.min(1, pt.openDelay + 0.8), bloomOpen));
-        const pLen = (10 + localOpen * 30.5) * s * pt.lenScale;
-        const pW = (3.2 + localOpen * 4.4) * s * pt.wScale;
-        const baseR = discR * (0.56 + localOpen * 0.37);
+    // 5. Vorderer Ring aus 18 versetzten, leuchtend sonnengelben Zungenblüten — wächst ab exakt 0 px!
+    for (let i = 0; i < this._frontPetals.length; i++) {
+      const pt = this._frontPetals[i];
+      const g = computeSunflowerPetalFactor(budGrowth, bloomOpen, pt.openDelay, true);
+      if (g <= 1e-4) continue;
 
-        ctx.save();
-        ctx.rotate(pt.angle);
-        ctx.translate(baseR, 0);
-        ctx.shadowColor = 'rgba(66, 24, 2, 0.34)';
-        ctx.shadowBlur = 5 * localOpen;
-        this._drawSunflowerPetal(ctx, pLen, pW, pt.bend, true, pt.shade);
-        ctx.restore();
-      }
+      const pLen = 40.5 * g * s * pt.lenScale;
+      const pW = 7.6 * Math.pow(g, 0.82) * s * pt.wScale;
+      const baseR = discR * (0.4 + g * 0.53);
+
+      ctx.save();
+      ctx.globalAlpha *= Math.min(1, g * 5);
+      ctx.rotate(pt.angle);
+      ctx.translate(baseR, 0);
+      ctx.shadowColor = 'rgba(66, 24, 2, 0.34)';
+      ctx.shadowBlur = 5 * g;
+      this._drawSunflowerPetal(ctx, pLen, pW, pt.bend, true, pt.shade, g);
+      ctx.restore();
     }
 
     // 6. DER BLÜTENKORB — Plastische 3D-Scheibe mit 196 echten Vogel/Fibonacci-Kernen & Pollenring!

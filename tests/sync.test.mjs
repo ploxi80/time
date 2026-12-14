@@ -10,7 +10,7 @@ import { CandlePhysics } from '../js/candle.js';
 import { FusePhysics } from '../js/fuse.js';
 import { IceCubePhysics } from '../js/icecube.js';
 import { CassettePhysics } from '../js/cassette.js';
-import { FlowerPhysics, LEAF_SPECS } from '../js/flower.js';
+import { FlowerPhysics, LEAF_SPECS, computeSunflowerPetalFactor } from '../js/flower.js';
 import { WaterTankPhysics } from '../js/watertank.js';
 import { derivePinHash, pbkdf2Sha256Fallback, verifyPin } from '../js/auth.js';
 import { TIMERS_REGISTRY, getTimerDefinition } from '../js/timers-registry.js';
@@ -290,6 +290,8 @@ test('FlowerPhysics: Keimling -> stetige Blätter ohne Pop-In -> Sonnenblume öf
     let bloomAtHalf = 0;
     const prevLeaves = new Float32Array(LEAF_SPECS.length);
     let prevBud = 0;
+    let prevBackPetal = 0;
+    let prevFrontPetal = 0;
 
     while (elapsed < durationMs) {
       elapsed = Math.min(durationMs, elapsed + stepMs);
@@ -311,6 +313,16 @@ test('FlowerPhysics: Keimling -> stetige Blätter ohne Pop-In -> Sonnenblume öf
       assert.ok(fl.budGrowth - prevBud < 0.035, 'Knospe darf nicht abrupt aufploppen');
       prevBud = fl.budGrowth;
 
+      // Auch die gelben Zungenblüten (hinten & vorne) müssen ab 0.000 stetig ohne Aufploppen wachsen
+      const backP = computeSunflowerPetalFactor(fl.budGrowth, fl.bloomOpen, 0.04, false);
+      const frontP = computeSunflowerPetalFactor(fl.budGrowth, fl.bloomOpen, 0.12, true);
+      assert.ok(backP >= prevBackPetal - 1e-9, 'Hintere Blütenblätter müssen monoton wachsen');
+      assert.ok(frontP >= prevFrontPetal - 1e-9, 'Vordere Blütenblätter müssen monoton wachsen');
+      assert.ok(backP - prevBackPetal < 0.035, `Hintere Blütenblätter dürfen nicht aufploppen (delta=${backP - prevBackPetal})`);
+      assert.ok(frontP - prevFrontPetal < 0.035, `Vordere Blütenblätter dürfen nicht aufploppen (delta=${frontP - prevFrontPetal})`);
+      prevBackPetal = backP;
+      prevFrontPetal = frontP;
+
       if (Math.abs(elapsed - durationMs * 0.5) < stepMs) {
         bloomAtHalf = fl.bloomOpen;
         assert.ok(fl.stemGrowth > 0.45, 'Stängel muss bei 50% gewachsen sein');
@@ -324,6 +336,8 @@ test('FlowerPhysics: Keimling -> stetige Blätter ohne Pop-In -> Sonnenblume öf
     }
     assert.equal(fl.fullyBloomed, true);
     assert.equal(fl.bloomOpen, 1.0, 'Sonnenblume muss bei 00:00 exakt voll geöffnet sein');
+    assert.equal(prevBackPetal, 1.0, 'Hintere Blütenblätter müssen bei 00:00 exakt 1.0 erreichen');
+    assert.equal(prevFrontPetal, 1.0, 'Vordere Blütenblätter müssen bei 00:00 exakt 1.0 erreichen');
   }
 });
 
