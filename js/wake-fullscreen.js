@@ -126,6 +126,22 @@ export class FullscreenController {
     return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
   }
 
+  /** Aktiviert den Vollbildmodus (z. B. direkt bei Timer-Auswahl innerhalb einer User-Gesture). */
+  async enter() {
+    if (!this._supported || this.isFullscreen()) return;
+    try {
+      const root = document.documentElement;
+      if (root.requestFullscreen) {
+        await root.requestFullscreen({ navigationUI: 'hide' });
+      } else if (root.webkitRequestFullscreen) {
+        root.webkitRequestFullscreen();
+      }
+    } catch {
+      // Browser hat automatischen Vollbildmodus blockiert
+    }
+    this._syncButtons();
+  }
+
   async _toggle() {
     try {
       if (this.isFullscreen()) {
@@ -135,12 +151,8 @@ export class FullscreenController {
           document.webkitExitFullscreen();
         }
       } else {
-        const root = document.documentElement;
-        if (root.requestFullscreen) {
-          await root.requestFullscreen({ navigationUI: 'hide' });
-        } else if (root.webkitRequestFullscreen) {
-          root.webkitRequestFullscreen();
-        }
+        await this.enter();
+        return;
       }
     } catch {
       // Fallback: Browser blockierte Fullscreen

@@ -259,35 +259,64 @@ export class FlowerScene {
   }
 
   _renderSoilAndBackRim(ctx, cx, soilY, potW) {
-    const rx = potW * 0.46;
-    const ry = potW * 0.115;
+    const rimOuterRx = potW * 0.52;
+    const rimOuterRy = potW * 0.125;
+    const rimInnerRx = potW * 0.445;
+    const rimInnerRy = potW * 0.1;
 
-    // Dunkle Topf-Innenseite hinten
-    ctx.fillStyle = '#2d1c14';
+    // 1. Komplette 3D-Oberseite des gedrehten Terrakotta-Topfrands (hintere Wandstärke)
+    const lipGrad = ctx.createLinearGradient(cx - rimOuterRx, 0, cx + rimOuterRx, 0);
+    lipGrad.addColorStop(0, '#5a2d1e');
+    lipGrad.addColorStop(0.28, '#9b553b');
+    lipGrad.addColorStop(0.5, '#ba6d50');
+    lipGrad.addColorStop(0.78, '#733b28');
+    lipGrad.addColorStop(1, '#3b1c12');
+    ctx.fillStyle = lipGrad;
     ctx.beginPath();
-    ctx.ellipse(cx, soilY, rx * 1.03, ry * 1.15, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, soilY, rimOuterRx, rimOuterRy, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Feuchte, leicht gewölbte Gartenerde
-    const soilGrad = ctx.createRadialGradient(cx, soilY - ry * 0.25, rx * 0.1, cx, soilY, rx);
-    soilGrad.addColorStop(0, '#4a3222');
-    soilGrad.addColorStop(0.55, '#2e1e14');
-    soilGrad.addColorStop(1, '#1a100a');
+    // Feine hintere Lichtkante auf dem Topfrand
+    ctx.strokeStyle = 'rgba(255, 214, 184, 0.2)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(cx, soilY, rimOuterRx * 0.99, rimOuterRy * 0.98, 0, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.stroke();
+
+    // 2. Vertiefte innere Topfwand (dunkler schattierter Ton innen)
+    const cavityGrad = ctx.createLinearGradient(0, soilY - rimInnerRy, 0, soilY + rimInnerRy);
+    cavityGrad.addColorStop(0, '#4f271a');
+    cavityGrad.addColorStop(0.55, '#2b150e');
+    cavityGrad.addColorStop(1, '#1a0d09');
+    ctx.fillStyle = cavityGrad;
+    ctx.beginPath();
+    ctx.ellipse(cx, soilY + 1.5, rimInnerRx, rimInnerRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Feuchte, leicht gewölbte Gartenerde exakt innerhalb der Topföffnung
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(cx, soilY + 2, rimInnerRx * 0.98, rimInnerRy * 0.96, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    const soilGrad = ctx.createRadialGradient(cx - rimInnerRx * 0.1, soilY + 1, rimInnerRx * 0.08, cx, soilY + 2, rimInnerRx);
+    soilGrad.addColorStop(0, '#4c3424');
+    soilGrad.addColorStop(0.58, '#2e1e14');
+    soilGrad.addColorStop(1, '#180f0a');
     ctx.fillStyle = soilGrad;
-    ctx.beginPath();
-    ctx.ellipse(cx, soilY + 1, rx * 0.96, ry * 0.96, 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(cx - rimInnerRx - 2, soilY - rimInnerRy - 2, rimInnerRx * 2 + 4, rimInnerRy * 2 + 6);
 
     // Organische Erdkrümel
     for (let i = 0; i < this.physics.soilCrumbs.length; i++) {
       const c = this.physics.soilCrumbs[i];
-      const px = cx + c.x * rx * 0.48;
-      const py = soilY + 1 + c.y * ry * 0.72;
-      ctx.fillStyle = `rgba(${Math.round(78 * c.shade)}, ${Math.round(52 * c.shade)}, ${Math.round(35 * c.shade)}, 0.85)`;
+      const px = cx + c.x * rimInnerRx * 0.48;
+      const py = soilY + 2.5 + c.y * rimInnerRy * 0.72;
+      ctx.fillStyle = `rgba(${Math.round(82 * c.shade)}, ${Math.round(54 * c.shade)}, ${Math.round(36 * c.shade)}, 0.88)`;
       ctx.beginPath();
       ctx.arc(px, py, c.r, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   }
 
   _renderCotyledons(ctx, cx, y, open, sway) {
@@ -554,63 +583,108 @@ export class FlowerScene {
   }
 
   _renderPotFront(ctx, cx, soilY, potW, potH) {
-    const topHalfW = potW * 0.46;
-    const botHalfW = potW * 0.34;
-    const rimH = potH * 0.22;
+    const rimOuterRx = potW * 0.52;
+    const rimOuterRy = potW * 0.125;
+    const bodyTopHalfW = potW * 0.465;
+    const botHalfW = potW * 0.345;
+    const botRy = potW * 0.082;
+    const rimH = potH * 0.23;
     const botY = soilY + potH;
 
-    // Bodenschatten unter dem Topf
+    // 1. Weicher Bodenschatten unter dem Topf
     const shGrad = ctx.createRadialGradient(cx, botY + 8, 6, cx, botY + 8, botHalfW * 1.65);
-    shGrad.addColorStop(0, 'rgba(0, 0, 0, 0.82)');
-    shGrad.addColorStop(0.65, 'rgba(0, 0, 0, 0.32)');
+    shGrad.addColorStop(0, 'rgba(0, 0, 0, 0.84)');
+    shGrad.addColorStop(0.65, 'rgba(0, 0, 0, 0.34)');
     shGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.save();
     ctx.translate(cx, botY + 8);
-    ctx.scale(1, 0.24);
+    ctx.scale(1, 0.25);
     ctx.beginPath();
     ctx.arc(0, 0, botHalfW * 1.65, 0, Math.PI * 2);
     ctx.fillStyle = shGrad;
     ctx.fill();
     ctx.restore();
 
-    // Topfkörper (dunkler, edler Terrakotta-/Ton-Verlauf)
+    // 2. Konischer 3D-Terrakotta-Topfkörper (nahtlos unter dem runden Kragen)
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(cx - topHalfW * 0.94, soilY + rimH * 0.6);
+    ctx.moveTo(cx - bodyTopHalfW, soilY + rimH * 0.72);
     ctx.lineTo(cx - botHalfW, botY);
-    ctx.ellipse(cx, botY, botHalfW, potW * 0.06, 0, Math.PI, 0, true);
-    ctx.lineTo(cx + topHalfW * 0.94, soilY + rimH * 0.6);
+    ctx.ellipse(cx, botY, botHalfW, botRy, 0, Math.PI, 0, true);
+    ctx.lineTo(cx + bodyTopHalfW, soilY + rimH * 0.72);
     ctx.closePath();
 
-    const bodyGrad = ctx.createLinearGradient(cx - topHalfW, 0, cx + topHalfW, 0);
-    bodyGrad.addColorStop(0, '#3a1d14');
-    bodyGrad.addColorStop(0.24, '#7d412d');
-    bodyGrad.addColorStop(0.42, '#9b553c');
-    bodyGrad.addColorStop(0.74, '#5a2d1e');
-    bodyGrad.addColorStop(1, '#26120c');
+    const bodyGrad = ctx.createLinearGradient(cx - bodyTopHalfW, 0, cx + bodyTopHalfW, 0);
+    bodyGrad.addColorStop(0, '#361a11');
+    bodyGrad.addColorStop(0.22, '#7d412c');
+    bodyGrad.addColorStop(0.4, '#a2593f');
+    bodyGrad.addColorStop(0.72, '#5e2f1f');
+    bodyGrad.addColorStop(1, '#24110b');
     ctx.fillStyle = bodyGrad;
     ctx.fill();
 
-    // Vorderer erhabener Topfrand
-    const rimW = potW * 1.02;
-    const rimGrad = ctx.createLinearGradient(cx - rimW * 0.5, 0, cx + rimW * 0.5, 0);
-    rimGrad.addColorStop(0, '#442217');
-    rimGrad.addColorStop(0.26, '#8f4c35');
-    rimGrad.addColorStop(0.45, '#b26448');
-    rimGrad.addColorStop(0.75, '#663423');
-    rimGrad.addColorStop(1, '#2c150e');
-
-    ctx.fillStyle = rimGrad;
+    // Gebogener Schlagschatten des überhängenden 3D-Kragens auf dem Topfkörper
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(18, 7, 4, 0.56)';
+    ctx.lineWidth = 8.5;
     ctx.beginPath();
-    ctx.roundRect(cx - rimW * 0.5, soilY + 2, rimW, rimH, 6);
+    ctx.ellipse(cx, soilY + rimH + 2.5, rimOuterRx * 0.96, rimOuterRy * 0.96, 0, 0, Math.PI);
+    ctx.stroke();
+
+    // Sanfte Bodenabdunklung am Fuß des Topfes
+    const footShade = ctx.createLinearGradient(0, botY - 18, 0, botY + botRy);
+    footShade.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    footShade.addColorStop(1, 'rgba(15, 6, 3, 0.45)');
+    ctx.fillStyle = footShade;
+    ctx.fillRect(cx - bodyTopHalfW, botY - 18, bodyTopHalfW * 2, 18 + botRy + 4);
+    ctx.restore();
+
+    // 3. Echter 3D-geschwungener vorderer Terrakotta-Kragen (folgt exakt derselben 3D-Ellipse!)
+    ctx.save();
+    ctx.beginPath();
+    // Vordere obere Kragenkante entlang der Ellipse (rechts -> vorne -> links)
+    ctx.ellipse(cx, soilY, rimOuterRx, rimOuterRy, 0, 0, Math.PI, false);
+    // Linke Außenkante nach unten
+    ctx.lineTo(cx - rimOuterRx, soilY + rimH);
+    // Vordere untere Kragenkante entlang derselben Ellipse (links -> vorne -> rechts)
+    ctx.ellipse(cx, soilY + rimH, rimOuterRx, rimOuterRy, 0, Math.PI, 0, true);
+    ctx.closePath();
+
+    const collarGrad = ctx.createLinearGradient(cx - rimOuterRx, 0, cx + rimOuterRx, 0);
+    collarGrad.addColorStop(0, '#411f15');
+    collarGrad.addColorStop(0.24, '#8f4c35');
+    collarGrad.addColorStop(0.42, '#b6674a');
+    collarGrad.addColorStop(0.74, '#673423');
+    collarGrad.addColorStop(1, '#2a130c');
+    ctx.fillStyle = collarGrad;
     ctx.fill();
 
-    // Zarter Glanz auf der oberen Topfkante
-    ctx.strokeStyle = 'rgba(255, 214, 184, 0.24)';
+    // Vertikale Rundungs-Beleuchtung des Kragens (oben heller, unten leicht abgedunkelt)
+    ctx.save();
+    ctx.clip();
+    const collarBevel = ctx.createLinearGradient(0, soilY, 0, soilY + rimH + rimOuterRy);
+    collarBevel.addColorStop(0, 'rgba(255, 224, 198, 0.16)');
+    collarBevel.addColorStop(0.45, 'rgba(0, 0, 0, 0)');
+    collarBevel.addColorStop(1, 'rgba(18, 7, 4, 0.34)');
+    ctx.fillStyle = collarBevel;
+    ctx.fillRect(cx - rimOuterRx - 2, soilY - 2, rimOuterRx * 2 + 4, rimH + rimOuterRy + 6);
+    ctx.restore();
+
+    // Zarter gebogener Glanzlicht-Bogen entlang der vorderen 3D-Topflippe
+    ctx.strokeStyle = 'rgba(255, 222, 194, 0.32)';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.ellipse(cx, soilY + 0.6, rimOuterRx * 0.985, rimOuterRy * 0.96, 0, Math.PI * 0.08, Math.PI * 0.92);
+    ctx.stroke();
+
+    // Feine dunkle Unterkante des Kragens für plastische Schärfe
+    ctx.strokeStyle = 'rgba(24, 10, 6, 0.45)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(cx - rimW * 0.45, soilY + 3.2);
-    ctx.lineTo(cx + rimW * 0.45, soilY + 3.2);
+    ctx.ellipse(cx, soilY + rimH, rimOuterRx * 0.995, rimOuterRy * 0.99, 0, Math.PI * 0.04, Math.PI * 0.96);
     ctx.stroke();
+
+    ctx.restore();
   }
 
   _angleDiff(a, b) {

@@ -21,8 +21,6 @@ class VisualTimerApp {
     this.digitalWrap = document.getElementById('digitalWrap');
     this.digitalReadout = document.getElementById('digitalReadout');
     this.statusLabel = document.getElementById('statusLabel');
-    this.countdownPulse = document.getElementById('countdownPulse');
-    this.countdownNum = document.getElementById('countdownNum');
 
     this.btnBackToHome = document.getElementById('btnBackToHome');
     this.btnOpenPicker = document.getElementById('btnOpenPicker');
@@ -128,6 +126,7 @@ class VisualTimerApp {
       `;
       card.addEventListener('click', () => {
         this.audio.unlock();
+        this.fullscreen.enter();
         this._openTimer(def.id);
       });
       this.timerGallery.appendChild(card);
@@ -595,18 +594,10 @@ class VisualTimerApp {
 
   _triggerSoftCountdown(secLeft) {
     this.audio.playCountdownTick(secLeft);
-    if (!this.countdownPulse || !this.countdownNum) return;
-    this.countdownNum.textContent = String(secLeft);
-    this.countdownPulse.classList.remove('is-beating');
-    void this.countdownPulse.offsetWidth; // Reflow für geschmeidigen Neustart der 1-Sekunden-Animation
-    this.countdownPulse.classList.add('is-beating');
   }
 
   _resetSoftCountdown() {
     this._lastCountdownSec = null;
-    if (this.countdownPulse) {
-      this.countdownPulse.classList.remove('is-beating');
-    }
   }
 
   _syncAudioButtons() {
