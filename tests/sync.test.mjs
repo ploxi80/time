@@ -10,7 +10,7 @@ import { CandlePhysics } from '../js/candle.js';
 import { FusePhysics } from '../js/fuse.js';
 import { IceCubePhysics } from '../js/icecube.js';
 import { CassettePhysics } from '../js/cassette.js';
-import { FlowerPhysics } from '../js/flower.js';
+import { FlowerPhysics, LEAF_SPECS } from '../js/flower.js';
 import { WaterTankPhysics } from '../js/watertank.js';
 import { derivePinHash, pbkdf2Sha256Fallback, verifyPin } from '../js/auth.js';
 import { TIMERS_REGISTRY, getTimerDefinition } from '../js/timers-registry.js';
@@ -282,16 +282,35 @@ test('CassettePhysics: Magnetband-Flächenerhaltung (R²) & realistische Spulend
   assert.ok(cas.leftAngle < -5 && cas.rightAngle < -5, 'Beide Räder müssen sich gedreht haben');
 });
 
-test('FlowerPhysics: Keimling -> Blätter -> Blüte öffnet sich exakt bei 00:00', () => {
+test('FlowerPhysics: Keimling -> stetige Blätter ohne Pop-In -> Sonnenblume öffnet sich exakt bei 00:00', () => {
   for (const durationMs of [10_000, 600_000]) {
     const fl = new FlowerPhysics(19);
     const stepMs = durationMs === 10_000 ? 20 : 120;
     let elapsed = 0;
     let bloomAtHalf = 0;
+    const prevLeaves = new Float32Array(LEAF_SPECS.length);
+    let prevBud = 0;
 
     while (elapsed < durationMs) {
       elapsed = Math.min(durationMs, elapsed + stepMs);
       fl.step(Math.min(0.05, stepMs / 1000), elapsed, durationMs, elapsed < durationMs);
+
+      // Jedes Blatt darf erst wachsen, nachdem der Stängel seinen Knoten passiert hat,
+      // und muss absolut stetig ohne Sprung ab 0.000 wachsen.
+      for (let i = 0; i < LEAF_SPECS.length; i++) {
+        const g = fl.leafGrowth[i];
+        if (fl.stemGrowth <= LEAF_SPECS[i].t) {
+          assert.equal(g, 0, `Blatt ${i} darf vor Erreichen von t=${LEAF_SPECS[i].t} noch nicht wachsen`);
+        }
+        assert.ok(g >= prevLeaves[i] - 1e-9, `Blatt ${i} muss monoton wachsen`);
+        assert.ok(g - prevLeaves[i] < 0.035, `Blatt ${i} darf nicht abrupt aufploppen (delta=${g - prevLeaves[i]})`);
+        prevLeaves[i] = g;
+      }
+
+      assert.ok(fl.budGrowth >= prevBud - 1e-9, 'Knospe muss monoton wachsen');
+      assert.ok(fl.budGrowth - prevBud < 0.035, 'Knospe darf nicht abrupt aufploppen');
+      prevBud = fl.budGrowth;
+
       if (Math.abs(elapsed - durationMs * 0.5) < stepMs) {
         bloomAtHalf = fl.bloomOpen;
         assert.ok(fl.stemGrowth > 0.45, 'Stängel muss bei 50% gewachsen sein');
@@ -300,8 +319,11 @@ test('FlowerPhysics: Keimling -> Blätter -> Blüte öffnet sich exakt bei 00:00
     }
 
     assert.equal(bloomAtHalf, 0, 'Blüte darf erst gegen Ende aufgehen');
+    for (let i = 0; i < LEAF_SPECS.length; i++) {
+      assert.equal(fl.leafGrowth[i], 1.0, `Blatt ${i} muss bei 00:00 voll entfaltet sein`);
+    }
     assert.equal(fl.fullyBloomed, true);
-    assert.equal(fl.bloomOpen, 1.0, 'Blüte muss bei 00:00 exakt voll geöffnet sein');
+    assert.equal(fl.bloomOpen, 1.0, 'Sonnenblume muss bei 00:00 exakt voll geöffnet sein');
   }
 });
 

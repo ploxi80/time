@@ -213,39 +213,63 @@ export const TIMERS_REGISTRY = [
   },
   {
     id: 'flower',
-    name: 'Blume',
+    name: 'Sonnenblume',
     subtitle: 'Keimling wächst · Blüht bei 00:00',
     actionLabel: 'Neu säen',
-    actionAria: 'Blume neu säen und neu starten',
+    actionAria: 'Sonnenblume neu säen und neu starten',
     actionIcon: 'reset',
     audioMode: 'flower',
     usesOrientation: true,
-    accent: 'rose',
+    accent: 'gold',
     createScene: () => new FlowerScene(),
     previewSvg: `
       <svg viewBox="0 0 120 140" class="card-preview-svg" aria-hidden="true">
         <defs>
           <radialGradient id="flGlow" cx="50%" cy="34%" r="52%">
-            <stop offset="0%" stop-color="#ffba8c" stop-opacity="0.34"/>
+            <stop offset="0%" stop-color="#ffd55a" stop-opacity="0.34"/>
             <stop offset="60%" stop-color="#60a854" stop-opacity="0.1"/>
             <stop offset="100%" stop-color="#050507" stop-opacity="0"/>
           </radialGradient>
         </defs>
-        <circle cx="60" cy="54" r="54" fill="url(#flGlow)"/>
-        <path d="M60 100 Q55 76 60 48" fill="none" stroke="#4f9440" stroke-width="3.8" stroke-linecap="round"/>
-        <path d="M58 84 C42 80 34 72 32 64 C44 66 53 74 58 84 Z" fill="#64ad4e"/>
-        <path d="M60 72 C76 68 84 60 87 52 C74 54 66 62 60 72 Z" fill="#77bf5c"/>
+        <circle cx="60" cy="52" r="54" fill="url(#flGlow)"/>
+        <path d="M60 100 Q55 76 60 48" fill="none" stroke="#4f9440" stroke-width="4" stroke-linecap="round"/>
+        <path d="M58 84 C41 80 32 72 30 64 C43 65 53 73 58 84 Z" fill="#5da846"/>
+        <path d="M60 72 C77 68 85 60 88 52 C75 53 66 61 60 72 Z" fill="#73bc56"/>
         <g transform="translate(60 44)">
-          <ellipse cx="0" cy="-14" rx="7" ry="13" fill="#f38682"/>
-          <ellipse cx="13" cy="-5" rx="7" ry="13" transform="rotate(68 13 -5)" fill="#f38682"/>
-          <ellipse cx="-13" cy="-5" rx="7" ry="13" transform="rotate(-68 -13 -5)" fill="#f38682"/>
-          <ellipse cx="9" cy="11" rx="7" ry="13" transform="rotate(140 9 11)" fill="#f7a488"/>
-          <ellipse cx="-9" cy="11" rx="7" ry="13" transform="rotate(-140 -9 11)" fill="#f7a488"/>
-          <circle cx="0" cy="0" r="7.5" fill="#f5c042"/>
-          <circle cx="-1.5" cy="-1.5" r="3" fill="#fff4be"/>
+          <g fill="#e49b12">
+            <ellipse cx="0" cy="-16" rx="4.2" ry="10.5"/>
+            <ellipse cx="0" cy="-16" rx="4.2" ry="10.5" transform="rotate(30)"/>
+            <ellipse cx="0" cy="-16" rx="4.2" ry="10.5" transform="rotate(60)"/>
+            <ellipse cx="0" cy="-16" rx="4.2" ry="10.5" transform="rotate(90)"/>
+            <ellipse cx="0" cy="-16" rx="4.2" ry="10.5" transform="rotate(120)"/>
+            <ellipse cx="0" cy="-16" rx="4.2" ry="10.5" transform="rotate(150)"/>
+            <ellipse cx="0" cy="-16" rx="4.2" ry="10.5" transform="rotate(180)"/>
+            <ellipse cx="0" cy="-16" rx="4.2" ry="10.5" transform="rotate(210)"/>
+            <ellipse cx="0" cy="-16" rx="4.2" ry="10.5" transform="rotate(240)"/>
+            <ellipse cx="0" cy="-16" rx="4.2" ry="10.5" transform="rotate(270)"/>
+            <ellipse cx="0" cy="-16" rx="4.2" ry="10.5" transform="rotate(300)"/>
+            <ellipse cx="0" cy="-16" rx="4.2" ry="10.5" transform="rotate(330)"/>
+          </g>
+          <g fill="#ffd438">
+            <ellipse cx="0" cy="-15" rx="3.8" ry="9.5" transform="rotate(15)"/>
+            <ellipse cx="0" cy="-15" rx="3.8" ry="9.5" transform="rotate(45)"/>
+            <ellipse cx="0" cy="-15" rx="3.8" ry="9.5" transform="rotate(75)"/>
+            <ellipse cx="0" cy="-15" rx="3.8" ry="9.5" transform="rotate(105)"/>
+            <ellipse cx="0" cy="-15" rx="3.8" ry="9.5" transform="rotate(135)"/>
+            <ellipse cx="0" cy="-15" rx="3.8" ry="9.5" transform="rotate(165)"/>
+            <ellipse cx="0" cy="-15" rx="3.8" ry="9.5" transform="rotate(195)"/>
+            <ellipse cx="0" cy="-15" rx="3.8" ry="9.5" transform="rotate(225)"/>
+            <ellipse cx="0" cy="-15" rx="3.8" ry="9.5" transform="rotate(255)"/>
+            <ellipse cx="0" cy="-15" rx="3.8" ry="9.5" transform="rotate(285)"/>
+            <ellipse cx="0" cy="-15" rx="3.8" ry="9.5" transform="rotate(315)"/>
+            <ellipse cx="0" cy="-15" rx="3.8" ry="9.5" transform="rotate(345)"/>
+          </g>
+          <circle cx="0" cy="0" r="10.5" fill="#3a1c0b"/>
+          <circle cx="0" cy="0" r="7.5" fill="none" stroke="#e5a224" stroke-width="2" stroke-dasharray="1.8 1.6"/>
+          <circle cx="0" cy="0" r="4.5" fill="#231006"/>
         </g>
         <path d="M40 98 L45 122 Q60 126 75 122 L80 98 Z" fill="#7d412d"/>
-        <rect x="37" y="94" width="46" height="9" rx="4" fill="#9c553c"/>
+        <ellipse cx="60" cy="96" rx="23" ry="5.5" fill="#a85d42"/>
       </svg>
     `,
   },
