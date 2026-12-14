@@ -8,6 +8,7 @@ import { TimerEngine } from '../js/timer-engine.js';
 import { HourglassPhysics } from '../js/hourglass.js';
 import { CandlePhysics } from '../js/candle.js';
 import { derivePinHash, pbkdf2Sha256Fallback, verifyPin } from '../js/auth.js';
+import { TIMERS_REGISTRY, getTimerDefinition } from '../js/timers-registry.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -161,7 +162,27 @@ test('CandlePhysics: 10-Sekunden- und 10-Minuten-Läufe brennen synchron ab, bil
       candle.step(0.05, durationMs, durationMs, false);
     }
     assert.ok(candle.smoke.some((s) => s.isExtinguish), 'Erwarte Erlösch-Rauchfahne nach 00:00');
+    assert.ok(candle.smokeRibbons.some((r) => r.length >= 3), 'Erwarte seidige Rauch-Filamente nach 00:00');
+    assert.ok(candle.basePuddle > 0.85, 'Erwarte gewachsene Boden-Wachslache am Ende');
   }
+});
+
+test('Timer-Registry: Erweiterbare Architektur für Start-Auswahl', () => {
+  assert.ok(TIMERS_REGISTRY.length >= 2);
+  const ids = new Set();
+  for (const def of TIMERS_REGISTRY) {
+    assert.ok(def.id && !ids.has(def.id), `Doppelte oder leere Timer-ID: ${def.id}`);
+    ids.add(def.id);
+    assert.ok(def.name && def.subtitle && def.previewSvg);
+    assert.equal(typeof def.createScene, 'function');
+    const scene = def.createScene();
+    assert.equal(typeof scene.resize, 'function');
+    assert.equal(typeof scene.reset, 'function');
+    assert.equal(typeof scene.update, 'function');
+    assert.equal(typeof scene.render, 'function');
+  }
+  assert.equal(getTimerDefinition('hourglass').id, 'hourglass');
+  assert.equal(getTimerDefinition('candle').id, 'candle');
 });
 
 test('GitHub Pages Kompatibilität: Keine absoluten Root-Pfade und .nojekyll vorhanden', () => {
@@ -175,6 +196,7 @@ test('GitHub Pages Kompatibilität: Keine absoluten Root-Pfade und .nojekyll vor
     'js/app.js',
     'js/auth.js',
     'js/timer-engine.js',
+    'js/timers-registry.js',
     'js/wake-fullscreen.js',
     'js/audio.js',
     'js/hourglass.js',
@@ -204,7 +226,7 @@ test('PWA-Konfiguration: Manifest, Service Worker, Datenschutzerklärung & echte
 
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   const privacyMatches = indexHtml.match(/href="\.\/datenschutz\.html"/g) || [];
-  assert.ok(privacyMatches.length >= 3, 'Datenschutzerklärung muss auf Splashscreen, Haupt-HUD und Einstellungs-Sheet verlinkt sein');
+  assert.ok(privacyMatches.length >= 4, 'Datenschutzerklärung muss auf Splashscreen, Home-Screen, Timer-HUD und Einstellungs-Sheet verlinkt sein');
 
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   assert.equal(manifest.start_url, './');

@@ -87,10 +87,17 @@ export class WakeLockController {
 
 export class FullscreenController {
   /**
-   * @param {HTMLButtonElement} buttonEl
+   * @param {HTMLButtonElement | HTMLButtonElement[] | NodeListOf<HTMLButtonElement>} buttons
    */
-  constructor(buttonEl) {
-    this.buttonEl = buttonEl;
+  constructor(buttons) {
+    this.buttons = Array.isArray(buttons)
+      ? buttons
+      : buttons && typeof buttons.length === 'number'
+        ? Array.from(buttons)
+        : buttons
+          ? [buttons]
+          : [];
+
     const root = document.documentElement;
     this._supported = Boolean(
       (document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
@@ -98,17 +105,21 @@ export class FullscreenController {
     );
 
     if (!this._supported) {
-      this.buttonEl.classList.add('is-unsupported');
+      for (const btn of this.buttons) {
+        btn.classList.add('is-unsupported');
+      }
       return;
     }
 
-    this._syncButton = this._syncButton.bind(this);
+    this._syncButtons = this._syncButtons.bind(this);
     this._toggle = this._toggle.bind(this);
 
-    this.buttonEl.addEventListener('click', this._toggle);
-    document.addEventListener('fullscreenchange', this._syncButton);
-    document.addEventListener('webkitfullscreenchange', this._syncButton);
-    this._syncButton();
+    for (const btn of this.buttons) {
+      btn.addEventListener('click', this._toggle);
+    }
+    document.addEventListener('fullscreenchange', this._syncButtons);
+    document.addEventListener('webkitfullscreenchange', this._syncButtons);
+    this._syncButtons();
   }
 
   isFullscreen() {
@@ -134,12 +145,14 @@ export class FullscreenController {
     } catch {
       // Fallback: Browser blockierte Fullscreen
     }
-    this._syncButton();
+    this._syncButtons();
   }
 
-  _syncButton() {
+  _syncButtons() {
     const active = this.isFullscreen();
-    this.buttonEl.setAttribute('aria-pressed', String(active));
-    this.buttonEl.setAttribute('aria-label', active ? 'Vollbild beenden' : 'Vollbild aktivieren');
+    for (const btn of this.buttons) {
+      btn.setAttribute('aria-pressed', String(active));
+      btn.setAttribute('aria-label', active ? 'Vollbild beenden' : 'Vollbild aktivieren');
+    }
   }
 }

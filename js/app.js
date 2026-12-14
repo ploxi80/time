@@ -1,36 +1,43 @@
 import { TimerEngine } from './timer-engine.js';
 import { WakeLockController, FullscreenController } from './wake-fullscreen.js';
 import { AudioEngine } from './audio.js';
-import { HourglassScene } from './hourglass.js';
-import { CandleScene } from './candle.js';
 import { AuthGate } from './auth.js';
+import { TIMERS_REGISTRY, getTimerDefinition } from './timers-registry.js';
 
 const DEFAULT_DURATION_MS = 5 * 60 * 1000; // 5 Minuten Standard
 const MAX_DPR = 2.5; // Gestochen scharf auf Retina/OLED bei konstanten 60 FPS
 
 class VisualTimerApp {
   constructor() {
-    // DOM-Referenzen
+    // Ansichten & Haupt-DOM
     this.shell = document.getElementById('appShell');
+    this.homeScreen = document.getElementById('homeScreen');
+    this.timerGallery = document.getElementById('timerGallery');
+    this.timerStage = document.getElementById('timerStage');
     this.canvas = document.getElementById('stage');
     this.ctx = this.canvas.getContext('2d', { alpha: false });
 
+    // Timer-HUD
     this.digitalWrap = document.getElementById('digitalWrap');
     this.digitalReadout = document.getElementById('digitalReadout');
     this.statusLabel = document.getElementById('statusLabel');
 
+    this.btnBackToHome = document.getElementById('btnBackToHome');
     this.btnOpenPicker = document.getElementById('btnOpenPicker');
     this.btnToggleDigital = document.getElementById('btnToggleDigital');
-    this.btnToggleAudio = document.getElementById('btnToggleAudio');
-    this.btnFullscreen = document.getElementById('btnFullscreen');
+    this.audioButtons = Array.from(document.querySelectorAll('[data-audio-btn]'));
+    this.fullscreenButtons = Array.from(document.querySelectorAll('[data-fullscreen-btn]'));
     this.wakeBadge = document.getElementById('wakeBadge');
 
     this.btnPlayPause = document.getElementById('btnPlayPause');
     this.playPauseLabel = document.getElementById('playPauseLabel');
     this.btnModeAction = document.getElementById('btnModeAction');
     this.modeActionLabel = document.getElementById('modeActionLabel');
-    this.modeSwitcher = document.getElementById('modeSwitcher');
-    this.modeTabs = Array.from(document.querySelectorAll('.mode-tab'));
+
+    // Bestätigungsdialog zum Beenden eines laufenden/pausierten Timers
+    this.confirmStopBackdrop = document.getElementById('confirmStopBackdrop');
+    this.btnCancelStop = document.getElementById('btnCancelStop');
+    this.btnConfirmStop = document.getElementById('btnConfirmStop');
 
     // Zeitwähler-Sheet
     this.pickerBackdrop = document.getElementById('pickerBackdrop');
@@ -44,11 +51,13 @@ class VisualTimerApp {
     this.btnStartFromPicker = document.getElementById('btnStartFromPicker');
 
     // Kernmodule
-    this.mode = 'hourglass'; // 'hourglass' | 'candle'
-    this.hourglass = new HourglassScene();
-    this.candle = new CandleScene();
+    this.view = 'home'; // 'home' | 'timer'
+    this.activeDef = null;
+    this.activeScene = null;
+    this.scenes = new Map();
+
     this.audio = new AudioEngine();
-    this.fullscreen = new FullscreenController(this.btnFullscreen);
+    this.fullscreen = new FullscreenController(this.fullscreenButtons);
     this.wakeLock = new WakeLockController((active) => {
       this.wakeBadge.classList.toggle('is-active', active);
     });
@@ -58,7 +67,9 @@ class VisualTimerApp {
       ? new AuthGate({
           shellEl: this.shell,
           splashEl: this.authSplash,
-          onUnlocked: () => this._pokeHud(),
+          onUnlocked: () => {
+            if (this.view === 'timer') this._pokeHud();
+          },
         })
       : null;
 
@@ -81,26 +92,132 @@ class VisualTimerApp {
     this._draftMinutes = 5;
     this._draftSeconds = 0;
 
-    // Sanfte Überblendung beim Moduswechsel (0 = Sanduhr, 1 = Kerze)
-    this._modeBlend = 0;
-
     this._init();
   }
 
   _init() {
-    this._syncAudioButton();
+    this._buildTimerGallery();
+    this._syncAudioButtons();
     this._applyDigitalVisibility();
-    this._syncModeUI();
     this._handleTimerStateChange(this.timer.state);
     this._updateDigitalDisplay(this.timer.getRemainingMs());
+    this._showHomeView();
 
     this._bindEvents();
     this._resize();
     this._startLoop();
   }
 
+  /** Baut den Start-Auswahlbildschirm dynamisch aus der erweiterbaren Timer-Registry. */
+  _buildTimerGallery() {
+    this.timerGallery.innerHTML = '';
+    for (const def of TIMERS_REGISTRY) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'timer-card';
+      card.setAttribute('role', 'listitem');
+      card.dataset.timerId = def.id;
+      card.setAttribute('aria-label', `${def.name} auswählen — ${def.subtitle}`);
+      card.innerHTML = `
+        ${def.previewSvg}
+        <span class="timer-card-title">${def.name}</span>
+        <span class="timer-card-sub">${def.subtitle}</span>
+      `;
+      card.addEventListener('click', () => {
+        this.audio.unlock();
+        this._openTimer(def.id);
+      });
+      this.timerGallery.appendChild(card);
+    }
+  }
+
+  /** Lazy-Instanziierung einer registrierten Timer-Szene. */
+  _getOrCreateScene(def) {
+    if (!this.scenes.has(def.id)) {
+      const scene = def.createScene();
+      if (this.width > 0 && this.height > 0) {
+        scene.resize(this.width, this.height, this.dpr);
+      }
+      this.scenes.set(def.id, scene);
+    }
+    return this.scenes.get(def.id);
+  }
+
+  /** Öffnet einen ausgewählten Timer vom Startbildschirm aus. */
+  _openTimer(timerId) {
+    const def = getTimerDefinition(timerId);
+    this.activeDef = def;
+    this.activeScene = this._getOrCreateScene(def);
+
+    this.timer.reset();
+    this.activeScene.reset();
+    this._updateDigitalDisplay(this.timer.getRemainingMs());
+
+    this.shell.dataset.mode = def.id;
+    this.shell.dataset.actionIcon = def.actionIcon || 'reset';
+    this.modeActionLabel.textContent = def.actionLabel;
+    this.btnModeAction.setAttribute('aria-label', def.actionAria || def.actionLabel);
+
+    this.view = 'timer';
+    this.shell.dataset.view = 'timer';
+    this.homeScreen.hidden = true;
+    this.timerStage.hidden = false;
+
+    this._resize();
+    if (def.usesOrientation) {
+      this._requestTiltPermissionIfNeeded();
+    }
+    this._unDimHud();
+  }
+
+  _showHomeView() {
+    this.view = 'home';
+    this.shell.dataset.view = 'home';
+    this.homeScreen.hidden = false;
+    this.timerStage.hidden = true;
+    this._unDimHud();
+  }
+
+  /**
+   * Strikte Regel: Während der Timer läuft ODER pausiert ist, darf nicht gewechselt werden.
+   * Man muss den aktuellen Timer erst explizit beenden.
+   */
+  _handleBackRequest() {
+    if (this.timer.state === 'running' || this.timer.state === 'paused') {
+      this._openConfirmStop();
+      return;
+    }
+    this._stopAndReturnHome();
+  }
+
+  _stopAndReturnHome() {
+    this._closeConfirmStop();
+    this.timer.reset();
+    if (this.activeScene) {
+      this.activeScene.reset();
+    }
+    this.audio.setAmbient(this.activeDef ? this.activeDef.audioMode : 'hourglass', false);
+    this.wakeLock.setActive(false);
+    this._showHomeView();
+  }
+
+  _openConfirmStop() {
+    this.confirmStopBackdrop.hidden = false;
+    requestAnimationFrame(() => {
+      this.confirmStopBackdrop.classList.add('is-open');
+    });
+  }
+
+  _closeConfirmStop() {
+    this.confirmStopBackdrop.classList.remove('is-open');
+    window.setTimeout(() => {
+      if (!this.confirmStopBackdrop.classList.contains('is-open')) {
+        this.confirmStopBackdrop.hidden = true;
+      }
+    }, 220);
+  }
+
   _bindEvents() {
-    // Resize & DPR-Überwachung
     const onResize = () => this._resize();
     window.addEventListener('resize', onResize, { passive: true });
     window.addEventListener('orientationchange', onResize, { passive: true });
@@ -109,11 +226,20 @@ class VisualTimerApp {
       ro.observe(this.shell);
     }
 
-    // HUD-Auto-Dimming bei jeder Berührung zurücksetzen
     this.shell.addEventListener('pointerdown', () => {
       this.audio.unlock();
-      this._pokeHud();
+      if (this.view === 'timer') this._pokeHud();
     }, { passive: true });
+
+    // Zurück zur Timer-Auswahl (mit Schutz bei laufendem/pausiertem Timer)
+    this.btnBackToHome.addEventListener('click', () => this._handleBackRequest());
+
+    // Bestätigungsdialog
+    this.btnCancelStop.addEventListener('click', () => this._closeConfirmStop());
+    this.btnConfirmStop.addEventListener('click', () => this._stopAndReturnHome());
+    this.confirmStopBackdrop.addEventListener('click', (e) => {
+      if (e.target === this.confirmStopBackdrop) this._closeConfirmStop();
+    });
 
     // Top-HUD-Buttons
     this.btnOpenPicker.addEventListener('click', () => this._openPicker());
@@ -125,61 +251,20 @@ class VisualTimerApp {
       this._applyDigitalVisibility();
     });
 
-    this.btnToggleAudio.addEventListener('click', () => {
-      this.audio.unlock();
-      this.audio.toggleMute();
-      this._syncAudioButton();
-    });
-
-    // Primäre Steuerung
-    this.btnPlayPause.addEventListener('click', () => this._handlePlayPause());
-    this.btnModeAction.addEventListener('click', () => this._handleModeAction());
-
-    // Modus-Umschalter
-    for (const tab of this.modeTabs) {
-      tab.addEventListener('click', () => {
-        const nextMode = tab.dataset.mode;
-        if (nextMode) this._setMode(nextMode);
+    for (const btn of this.audioButtons) {
+      btn.addEventListener('click', () => {
+        this.audio.unlock();
+        this.audio.toggleMute();
+        this._syncAudioButtons();
       });
     }
 
-    // Horizontale Swipe-Geste auf dem Canvas für nahtlosen Moduswechsel
-    this._bindCanvasSwipe();
+    // Primäre Timer-Steuerung
+    this.btnPlayPause.addEventListener('click', () => this._handlePlayPause());
+    this.btnModeAction.addEventListener('click', () => this._handleModeAction());
 
     // Zeitwähler-Sheet
     this._bindPickerEvents();
-  }
-
-  _bindCanvasSwipe() {
-    let startX = 0;
-    let startY = 0;
-    let tracking = false;
-
-    this.canvas.addEventListener('pointerdown', (e) => {
-      if (!e.isPrimary || this.timer.state === 'running') return;
-      tracking = true;
-      startX = e.clientX;
-      startY = e.clientY;
-    }, { passive: true });
-
-    this.canvas.addEventListener('pointerup', (e) => {
-      if (!tracking || !e.isPrimary) return;
-      tracking = false;
-      if (this.timer.state === 'running') return;
-      const dx = e.clientX - startX;
-      const dy = e.clientY - startY;
-      if (Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.35) {
-        if (dx < 0 && this.mode === 'hourglass') {
-          this._setMode('candle');
-        } else if (dx > 0 && this.mode === 'candle') {
-          this._setMode('hourglass');
-        }
-      }
-    }, { passive: true });
-
-    this.canvas.addEventListener('pointercancel', () => {
-      tracking = false;
-    }, { passive: true });
   }
 
   _bindPickerEvents() {
@@ -188,7 +273,6 @@ class VisualTimerApp {
       if (e.target === this.pickerBackdrop) this._closePicker();
     });
 
-    // Schnellauswahl-Buttons (1, 3, 5, 10, 15, 30 Min)
     for (const chip of this.presetChips) {
       chip.addEventListener('click', () => {
         const totalSec = Number(chip.dataset.seconds) || 300;
@@ -196,7 +280,6 @@ class VisualTimerApp {
       });
     }
 
-    // Stepper-Buttons (+ / -)
     const stepWheels = document.querySelectorAll('.stepper-wheel');
     for (const wheel of stepWheels) {
       const unit = wheel.dataset.unit;
@@ -209,11 +292,9 @@ class VisualTimerApp {
       }
     }
 
-    // Touch-Scroll-/Drag-Gesten direkt auf den Minuten-/Sekunden-Feldern
     this._bindDrumDrag(this.wheelMinutes, 'minutes');
     this._bindDrumDrag(this.wheelSeconds, 'seconds');
 
-    // Direkte Zahleneingabe
     this.inputMinutes.addEventListener('change', () => {
       const val = this._clampInt(this.inputMinutes.value, 0, 99);
       this._setDraftTime(val, this._draftSeconds);
@@ -223,10 +304,7 @@ class VisualTimerApp {
       this._setDraftTime(this._draftMinutes, val);
     });
 
-    this.btnApplyTime.addEventListener('click', () => {
-      this._commitDraftTime(false);
-    });
-
+    this.btnApplyTime.addEventListener('click', () => this._commitDraftTime(false));
     this.btnStartFromPicker.addEventListener('click', () => {
       this.audio.unlock();
       this._commitDraftTime(true);
@@ -249,7 +327,7 @@ class VisualTimerApp {
 
     drumEl.addEventListener('pointermove', (e) => {
       if (!dragging) return;
-      const dy = lastY - e.clientY; // Nach oben ziehen erhöht den Wert
+      const dy = lastY - e.clientY;
       lastY = e.clientY;
       accum += dy;
       while (Math.abs(accum) >= stepPx) {
@@ -312,26 +390,29 @@ class VisualTimerApp {
   }
 
   _commitDraftTime(autoStart) {
-    // Mindestens 1 Sekunde sicherstellen
     const min = this._clampInt(this.inputMinutes.value, 0, 99);
     const sec = this._clampInt(this.inputSeconds.value, 0, 59);
     const totalSec = Math.max(1, min * 60 + sec);
 
     this.timer.setDuration(totalSec * 1000);
-    this.hourglass.reset();
-    this.candle.reset();
+    if (this.activeScene) this.activeScene.reset();
     this._updateDigitalDisplay(this.timer.getRemainingMs());
     this._closePicker();
 
     if (autoStart) {
-      this._requestTiltPermissionIfNeeded();
+      if (this.activeDef && this.activeDef.usesOrientation) {
+        this._requestTiltPermissionIfNeeded();
+      }
       this.timer.start();
     }
   }
 
   _handlePlayPause() {
+    if (!this.activeScene) return;
     this.audio.unlock();
-    this._requestTiltPermissionIfNeeded();
+    if (this.activeDef && this.activeDef.usesOrientation) {
+      this._requestTiltPermissionIfNeeded();
+    }
 
     if (this.timer.state === 'running') {
       this.timer.pause();
@@ -342,111 +423,45 @@ class VisualTimerApp {
     }
   }
 
-  /**
-   * Kontextabhängige Primäraktion:
-   * - Sanduhr: Direkt wieder voll gefüllt wie am Anfang & automatischer Neustart
-   * - Kerze: Kerze neu entzünden & automatischer Neustart
-   */
+  /** Setzt den aktiven Timer direkt auf den vollen Anfangszustand zurück und startet neu. */
   _handleModeAction() {
+    if (!this.activeScene || !this.activeDef) return;
     this.audio.unlock();
-    this._requestTiltPermissionIfNeeded();
-
-    if (this.mode === 'hourglass') {
-      this.hourglass.reset();
-      this.timer.restart();
-    } else {
-      this.audio.playLightCandle();
-      this.candle.reset();
-      this.timer.restart();
-    }
-  }
-
-  _setMode(nextMode) {
-    if (this.timer.state === 'running') return;
-    if (nextMode !== 'hourglass' && nextMode !== 'candle') return;
-    if (this.mode === nextMode) return;
-
-    this.mode = nextMode;
-    this._syncModeUI();
-
-    if (nextMode === 'candle') {
+    if (this.activeDef.usesOrientation) {
       this._requestTiltPermissionIfNeeded();
     }
-
-    // Aktuellen Timer-Fortschritt sofort sauber auf den neu gewählten Modus synchronisieren
-    const isRunning = this.timer.state === 'running';
-    this.audio.setAmbient(this.mode, isRunning);
-    if (this.mode === 'hourglass') {
-      this.hourglass.reset();
-      if (this.timer.getElapsedMs() > 0) {
-        this.hourglass.physics.step(
-          0.016,
-          this.timer.getElapsedMs(),
-          this.timer.durationMs,
-          true
-        );
-      }
-    } else {
-      this.candle.reset();
-      this.candle.update(0.016, {
-        elapsedMs: this.timer.getElapsedMs(),
-        durationMs: this.timer.durationMs,
-        isRunning,
-      });
+    if (this.activeDef.audioMode === 'candle') {
+      this.audio.playLightCandle();
     }
-  }
-
-  _syncModeUI() {
-    this.shell.dataset.mode = this.mode;
-    for (const tab of this.modeTabs) {
-      const active = tab.dataset.mode === this.mode;
-      tab.classList.toggle('is-active', active);
-      tab.setAttribute('aria-selected', String(active));
-    }
-
-    if (this.mode === 'hourglass') {
-      this.modeActionLabel.textContent = 'Neustart';
-      this.btnModeAction.setAttribute('aria-label', 'Sanduhr neu starten');
-    } else {
-      this.modeActionLabel.textContent = 'Neu entzünden';
-      this.btnModeAction.setAttribute('aria-label', 'Kerze neu entzünden und neu starten');
-    }
+    this.activeScene.reset();
+    this.timer.restart();
   }
 
   _handleTimerStateChange(state) {
     this.shell.dataset.state = state;
     this._clearFinishWakeTimeout();
-
-    // Modus-Umschalter während des Laufens sperren
-    const lockModes = state === 'running';
-    if (this.modeSwitcher) {
-      this.modeSwitcher.setAttribute('aria-disabled', String(lockModes));
-    }
-    for (const tab of this.modeTabs) {
-      tab.disabled = lockModes;
-    }
+    const audioMode = this.activeDef ? this.activeDef.audioMode : 'hourglass';
 
     if (state === 'running') {
       this.playPauseLabel.textContent = 'Pause';
       this.btnPlayPause.setAttribute('aria-label', 'Timer pausieren');
       this.statusLabel.textContent = 'Läuft';
       this.wakeLock.setActive(true);
-      this.audio.setAmbient(this.mode, true);
+      this.audio.setAmbient(audioMode, true);
       this._pokeHud();
     } else if (state === 'paused') {
       this.playPauseLabel.textContent = 'Weiter';
       this.btnPlayPause.setAttribute('aria-label', 'Timer fortsetzen');
       this.statusLabel.textContent = 'Pausiert';
       this.wakeLock.setActive(false);
-      this.audio.setAmbient(this.mode, false);
+      this.audio.setAmbient(audioMode, false);
       this._unDimHud();
     } else if (state === 'finished') {
       this.playPauseLabel.textContent = 'Neustart';
       this.btnPlayPause.setAttribute('aria-label', 'Timer neu starten');
       this.statusLabel.textContent = 'Abgelaufen';
-      this.audio.setAmbient(this.mode, false);
+      this.audio.setAmbient(audioMode, false);
       this._unDimHud();
-      // Display noch 6 Sekunden wachhalten, damit Ausklingen/Rauchfahne sichtbar bleiben
       this._finishWakeReleaseTimeout = window.setTimeout(() => {
         if (this.timer.state !== 'running') {
           this.wakeLock.setActive(false);
@@ -457,20 +472,19 @@ class VisualTimerApp {
       this.btnPlayPause.setAttribute('aria-label', 'Timer starten');
       this.statusLabel.textContent = 'Bereit';
       this.wakeLock.setActive(false);
-      this.audio.setAmbient(this.mode, false);
+      this.audio.setAmbient(audioMode, false);
       this._unDimHud();
     }
   }
 
   _handleTimerFinish() {
-    this.audio.playFinish(this.mode);
-    // Haptisches Feedback auf unterstützten Android-Smartphones
+    const audioMode = this.activeDef ? this.activeDef.audioMode : 'hourglass';
+    this.audio.playFinish(audioMode);
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate([45, 70, 85]);
     }
   }
 
-  /** Optionaler Neigungssensor für die Kerzenflamme (inkl. sicherer iOS-Abfrage). */
   _requestTiltPermissionIfNeeded() {
     if (this._orientationEnabled || typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
       return;
@@ -480,14 +494,13 @@ class VisualTimerApp {
       if (this._orientationEnabled) return;
       this._orientationEnabled = true;
       window.addEventListener('deviceorientation', (e) => {
-        if (typeof e.gamma === 'number') {
-          this.candle.setTiltGamma(e.gamma);
+        if (typeof e.gamma === 'number' && this.activeScene && typeof this.activeScene.setTiltGamma === 'function') {
+          this.activeScene.setTiltGamma(e.gamma);
         }
       }, { passive: true });
     };
 
     if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-      if (this.mode !== 'candle') return;
       DeviceOrientationEvent.requestPermission()
         .then((res) => {
           if (res === 'granted') attach();
@@ -504,18 +517,21 @@ class VisualTimerApp {
     const h = Math.max(1, Math.round(rect.height));
     const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
 
-    if (w === this.width && h === this.height && dpr === this.dpr) return;
+    if (w !== this.width || h !== this.height || dpr !== this.dpr) {
+      this.width = w;
+      this.height = h;
+      this.dpr = dpr;
 
-    this.width = w;
-    this.height = h;
-    this.dpr = dpr;
+      this.canvas.width = Math.round(w * dpr);
+      this.canvas.height = Math.round(h * dpr);
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    this.hourglass.resize(w, h, dpr);
-    this.candle.resize(w, h, dpr);
+      for (const scene of this.scenes.values()) {
+        scene.resize(w, h, dpr);
+      }
+    } else if (this.activeScene && this.activeScene.width === 0) {
+      this.activeScene.resize(w, h, dpr);
+    }
   }
 
   _startLoop() {
@@ -523,51 +539,21 @@ class VisualTimerApp {
       const dtSec = Math.min(0.05, Math.max(0.001, (now - this._lastFrameTime) / 1000));
       this._lastFrameTime = now;
 
-      const snapshot = this.timer.tick();
-      const isRunning = this.timer.state === 'running';
-      this._updateDigitalDisplay(snapshot.remainingMs);
+      if (this.view === 'timer' && this.activeScene) {
+        const snapshot = this.timer.tick();
+        const isRunning = this.timer.state === 'running';
+        this._updateDigitalDisplay(snapshot.remainingMs);
 
-      const timerPayload = {
-        elapsedMs: snapshot.elapsedMs,
-        durationMs: this.timer.durationMs,
-        isRunning,
-      };
+        this.activeScene.update(dtSec, {
+          elapsedMs: snapshot.elapsedMs,
+          durationMs: this.timer.durationMs,
+          isRunning,
+        });
 
-      // Sanfte Überblendung zwischen Sanduhr (0) und Kerze (1)
-      const targetBlend = this.mode === 'candle' ? 1 : 0;
-      this._modeBlend += (targetBlend - this._modeBlend) * Math.min(1, dtSec * 9.5);
-      if (Math.abs(targetBlend - this._modeBlend) < 0.002) {
-        this._modeBlend = targetBlend;
-      }
-
-      // Aktive Szene(n) aktualisieren
-      if (this._modeBlend < 0.999) {
-        this.hourglass.update(dtSec, timerPayload);
-      }
-      if (this._modeBlend > 0.001) {
-        this.candle.update(dtSec, timerPayload);
-      }
-
-      // Tiefschwarzer OLED-Hintergrund
-      const ctx = this.ctx;
-      ctx.fillStyle = '#050507';
-      ctx.fillRect(0, 0, this.width, this.height);
-
-      // Rendern mit flüssigem Crossfade
-      if (this._modeBlend <= 0.001) {
-        this.hourglass.render(ctx);
-      } else if (this._modeBlend >= 0.999) {
-        this.candle.render(ctx);
-      } else {
-        ctx.save();
-        ctx.globalAlpha = 1 - this._modeBlend;
-        this.hourglass.render(ctx);
-        ctx.restore();
-
-        ctx.save();
-        ctx.globalAlpha = this._modeBlend;
-        this.candle.render(ctx);
-        ctx.restore();
+        const ctx = this.ctx;
+        ctx.fillStyle = '#050507';
+        ctx.fillRect(0, 0, this.width, this.height);
+        this.activeScene.render(ctx);
       }
 
       requestAnimationFrame(frame);
@@ -584,10 +570,12 @@ class VisualTimerApp {
     }
   }
 
-  _syncAudioButton() {
+  _syncAudioButtons() {
     const muted = this.audio.muted;
-    this.btnToggleAudio.setAttribute('aria-pressed', String(muted));
-    this.btnToggleAudio.setAttribute('aria-label', muted ? 'Ton einschalten' : 'Ton stummschalten');
+    for (const btn of this.audioButtons) {
+      btn.setAttribute('aria-pressed', String(muted));
+      btn.setAttribute('aria-label', muted ? 'Ton einschalten' : 'Ton stummschalten');
+    }
   }
 
   _applyDigitalVisibility() {
@@ -597,9 +585,9 @@ class VisualTimerApp {
 
   _pokeHud() {
     this._unDimHud();
-    if (this.timer.state === 'running') {
+    if (this.view === 'timer' && this.timer.state === 'running') {
       this._dimTimeout = window.setTimeout(() => {
-        if (this.timer.state === 'running') {
+        if (this.view === 'timer' && this.timer.state === 'running') {
           this.shell.classList.add('is-dimmed');
         }
       }, 3600);
