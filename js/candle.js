@@ -10,6 +10,26 @@ const MIN_HEIGHT_RATIO = 0.17; // Realistischer Wachsstumpf bei 00:00
 const MAX_DRIPS = 20;
 const SPINE_NODES = 5;
 
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-6, edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Stetige Geometrie der Boden-Wachslache auf dem Kerzenteller:
+ * Startet bei basePuddle === 0 strikt innerhalb des Kerzenfußes (0 px Überstand)
+ * und kriecht mit wachsenden organischen Ausbuchtungen nahtlos nach außen.
+ */
+export function computeBasePuddleMetrics(basePuddle, candleW, rimRy) {
+  const t = Math.max(0, Math.min(1, basePuddle));
+  return {
+    rx: candleW * (0.48 + t * 0.28),
+    ry: rimRy * (0.82 + t * 0.48),
+    lobeAmp: t,
+    alpha: Math.min(1, t * 6),
+  };
+}
+
 function smoothNoise(t) {
   const i = Math.floor(t);
   const f = t - i;
@@ -117,7 +137,7 @@ export class CandlePhysics {
     const buildUp = Math.min(1, progress / 0.16);
     const stubFlatten = progress > 0.86 ? 1 - ((progress - 0.86) / 0.14) * 0.35 : 1;
     this.craterDepth = 0.08 + 0.92 * Math.pow(buildUp, 0.78) * stubFlatten;
-    this.basePuddle = progress > 0.1 ? Math.min(1, (progress - 0.1) / 0.85) : 0;
+    this.basePuddle = smoothstep(0.06, 0.96, progress);
 
     // 3. Flammen-Zustand & finales Flackern/Erlöschen bei exakt 00:00
     const dyingWindowMs = Math.min(4800, Math.max(1600, safeDur * 0.14));
@@ -231,6 +251,7 @@ export class CandlePhysics {
       meander: (this._pseudoRand() - 0.5) * 0.04,
       wobblePhase: this._pseudoRand() * Math.PI * 2,
       bulges: 1 + Math.floor(this._pseudoRand() * 2),
+      age: 0,
     };
 
     this.drips.push(drip);
@@ -242,6 +263,7 @@ export class CandlePhysics {
   _updateDrips(dt) {
     for (let i = this.drips.length - 1; i >= 0; i--) {
       const d = this.drips[i];
+      d.age = (d.age || 0) + dt;
       if (!d.solidified) {
         d.lengthNorm += d.velocity * dt;
         d.velocity *= Math.exp(-d.coolRate * dt);
@@ -517,18 +539,18 @@ export class CandleScene {
     ctx.ellipse(cx, plateY, plateRx * 0.99, plateRy * 0.98, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Organische, langsam wachsende Lache abgekühlten Wachses rund um den Kerzenfuß
-    if (basePuddle > 0.02) {
-      const pRx = candleW * (0.54 + basePuddle * 0.22);
-      const pRy = rimRy * (0.94 + basePuddle * 0.36);
+    // Organische, nahtlos unter dem Kerzenfuß (ab exakt 0 px Überstand) herauskriechende Wachslache
+    if (basePuddle > 0.001) {
+      const { rx: pRx, ry: pRy, lobeAmp, alpha } = computeBasePuddleMetrics(basePuddle, candleW, rimRy);
       const dim = 0.44 + lightPower * 0.56;
 
       ctx.save();
+      ctx.globalAlpha = alpha;
       ctx.beginPath();
       const segs = 36;
       for (let i = 0; i <= segs; i++) {
         const a = (i / segs) * Math.PI * 2;
-        const lobe = 1 + Math.sin(a * 3 + 0.7) * 0.08 + Math.cos(a * 5 - 1.2) * 0.05;
+        const lobe = 1 + (Math.sin(a * 3 + 0.7) * 0.085 + Math.cos(a * 5 - 1.2) * 0.055) * lobeAmp;
         const px = cx + Math.cos(a) * pRx * lobe;
         const py = baseY + 2 + Math.sin(a) * pRy * lobe;
         if (i === 0) ctx.moveTo(px, py);
@@ -536,14 +558,15 @@ export class CandleScene {
       }
       ctx.closePath();
 
-      const puddleGrad = ctx.createRadialGradient(cx, baseY + 2, candleW * 0.3, cx, baseY + 2, pRx * 1.1);
+      const innerR = Math.min(candleW * 0.3, pRx * 0.6);
+      const puddleGrad = ctx.createRadialGradient(cx, baseY + 2, innerR, cx, baseY + 2, pRx * 1.12);
       puddleGrad.addColorStop(0, this._scaleWarmRgb(226, 206, 172, dim));
       puddleGrad.addColorStop(0.72, this._scaleWarmRgb(192, 168, 134, dim));
       puddleGrad.addColorStop(1, this._scaleWarmRgb(126, 104, 78, dim));
       ctx.fillStyle = puddleGrad;
       ctx.fill();
 
-      ctx.strokeStyle = `rgba(255, 240, 212, ${(0.18 * dim).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(255, 240, 212, ${(0.18 * dim * lobeAmp).toFixed(3)})`;
       ctx.lineWidth = 0.9;
       ctx.stroke();
       ctx.restore();
@@ -758,12 +781,15 @@ export class CandleScene {
       const originY = baseY - d.originHeightRatio * maxCandleH + ellipseDrop;
       const startY = Math.max(topY + ellipseDrop * 0.8, originY);
       const rawTipY = originY + d.lengthNorm * maxCandleH;
-      const tipY = Math.min(baseY + rimRy * 0.35, rawTipY);
-      if (tipY - startY < 3.5) continue;
+      const fullTipY = Math.min(baseY + rimRy * 0.35, rawTipY);
+      const emerge = smoothstep(0, 0.34, d.age ?? 1);
+      if (emerge <= 0.01) continue;
+      const tipY = startY + (fullTipY - startY) * emerge;
+      if (tipY - startY < 0.8) continue;
 
-      const w = candleW * d.widthNorm * (0.76 + Math.sin(theta) * 0.28);
+      const w = candleW * d.widthNorm * (0.76 + Math.sin(theta) * 0.28) * (0.35 + 0.65 * emerge);
       const headR = w * 0.66;
-      const meanderPx = d.meander * candleW;
+      const meanderPx = d.meander * candleW * emerge;
 
       const sideLight = 0.48 + (1 - Math.abs(clampedXNorm + 0.14)) * 0.52;
       const ambient = 0.38 + lightPower * 0.62;
@@ -773,6 +799,7 @@ export class CandleScene {
       const sssProximity = Math.max(0, 1 - (startY - topY) / (candleW * 0.95)) * lightPower;
 
       ctx.save();
+      ctx.globalAlpha = emerge;
       // 1. Weicher plastischer Schatten auf dem Kerzenkörper
       ctx.fillStyle = 'rgba(20, 9, 3, 0.38)';
       this._traceOrganicDripPath(ctx, dx + (clampedXNorm >= 0 ? 1.6 : -1.3), startY + 1.5, tipY + 2.4, w * 1.06, headR * 1.06, meanderPx);

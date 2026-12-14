@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { TimerEngine } from '../js/timer-engine.js';
 import { HourglassPhysics, coneProfileNorm } from '../js/hourglass.js';
-import { CandlePhysics } from '../js/candle.js';
+import { CandlePhysics, computeBasePuddleMetrics } from '../js/candle.js';
 import { FusePhysics } from '../js/fuse.js';
 import { IceCubePhysics } from '../js/icecube.js';
 import { CassettePhysics } from '../js/cassette.js';
@@ -155,8 +155,16 @@ test('CandlePhysics: 10-Sekunden- und 10-Minuten-Läufe brennen synchron ab, bil
     const dtSec = Math.min(0.05, stepMs / 1000);
     let elapsedMs = 0;
     let prevHeight = candle.heightRatio;
+    let prevPuddle = candle.basePuddle;
     let maxDripsSeen = 0;
     let flameAtMid = 0;
+
+    // Zu Beginn muss die Wachslache strikt unter dem Kerzenfuß (0 px Überstand) & unsichtbar sein
+    const startPuddle = computeBasePuddleMetrics(0, 140, 21);
+    assert.ok(startPuddle.rx < 140 * 0.5, 'Wachslache darf bei t=0 nicht über den Kerzenfuß hinausragen');
+    assert.ok(startPuddle.ry < 21 * 0.85, 'Wachslache darf bei t=0 vertikal nicht über den Kerzenfuß hinausragen');
+    assert.equal(startPuddle.lobeAmp, 0);
+    assert.equal(startPuddle.alpha, 0);
 
     while (elapsedMs < durationMs) {
       elapsedMs = Math.min(durationMs, elapsedMs + stepMs);
@@ -164,6 +172,10 @@ test('CandlePhysics: 10-Sekunden- und 10-Minuten-Läufe brennen synchron ab, bil
 
       assert.ok(candle.heightRatio <= prevHeight + 1e-9, 'Kerze darf beim Abbrennen nicht wieder wachsen');
       prevHeight = candle.heightRatio;
+
+      assert.ok(candle.basePuddle >= prevPuddle - 1e-9, 'Wachslache darf nicht schrumpfen');
+      assert.ok(candle.basePuddle - prevPuddle < 0.025, `Wachslache darf nicht abrupt aufploppen (delta=${candle.basePuddle - prevPuddle})`);
+      prevPuddle = candle.basePuddle;
 
       if (candle.drips.length > maxDripsSeen) maxDripsSeen = candle.drips.length;
       if (Math.abs(elapsedMs - durationMs * 0.5) < stepMs) {
