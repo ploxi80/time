@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { TimerEngine } from '../js/timer-engine.js';
 import { HourglassPhysics, coneProfileNorm } from '../js/hourglass.js';
-import { CandlePhysics, computeBasePuddleMetrics } from '../js/candle.js';
+import { CandlePhysics, computeBasePuddleMetrics, computeDripMeltFactor } from '../js/candle.js';
 import { FusePhysics } from '../js/fuse.js';
 import { IceCubePhysics } from '../js/icecube.js';
 import { CassettePhysics } from '../js/cassette.js';
@@ -177,6 +177,10 @@ test('CandlePhysics: 10-Sekunden- und 10-Minuten-Läufe brennen synchron ab, bil
       assert.ok(candle.basePuddle - prevPuddle < 0.025, `Wachslache darf nicht abrupt aufploppen (delta=${candle.basePuddle - prevPuddle})`);
       prevPuddle = candle.basePuddle;
 
+      for (const d of candle.drips) {
+        assert.ok(Math.abs(d.xNorm) <= 0.9001, `Wachsschliere muss sauber auf der Kerzenrundung bleiben (xNorm=${d.xNorm})`);
+      }
+
       if (candle.drips.length > maxDripsSeen) maxDripsSeen = candle.drips.length;
       if (Math.abs(elapsedMs - durationMs * 0.5) < stepMs) {
         flameAtMid = candle.flameIntensity;
@@ -197,6 +201,18 @@ test('CandlePhysics: 10-Sekunden- und 10-Minuten-Läufe brennen synchron ab, bil
     assert.ok(candle.smoke.some((s) => s.isExtinguish), 'Erwarte Erlösch-Rauchfahne nach 00:00');
     assert.ok(candle.smokeRibbons.some((r) => r.length >= 3), 'Erwarte seidige Rauch-Filamente nach 00:00');
     assert.ok(candle.basePuddle > 0.85, 'Erwarte gewachsene Boden-Wachslache am Ende');
+
+    // Schmelz-Ausblendkurve für das letzte Stück jeder Schliere prüfen (0 bei remPx<=0, stetig bis 1)
+    assert.equal(computeDripMeltFactor(0, 10), 0);
+    assert.equal(computeDripMeltFactor(-3, 10), 0);
+    assert.equal(computeDripMeltFactor(40, 10), 1);
+    let prevMelt = 0;
+    for (let px = 0; px <= 24; px += 0.5) {
+      const m = computeDripMeltFactor(px, 10);
+      assert.ok(m >= prevMelt - 1e-9, 'Schlieren-MeltOut muss monoton sein');
+      assert.ok(m - prevMelt < 0.08, 'Schlieren-MeltOut muss stetig ohne Sprung abklingen');
+      prevMelt = m;
+    }
   }
 });
 

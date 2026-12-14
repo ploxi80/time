@@ -30,6 +30,15 @@ export function computeBasePuddleMetrics(basePuddle, candleW, rimRy) {
   };
 }
 
+/**
+ * Stetiger Ausblend-/Abschmelz-Faktor [0..1] für das letzte Stück einer Wachsschliere,
+ * wenn die brennende Kerzenoberkante die Tropfenspitze einholt (kein abruptes Wegploppen!).
+ */
+export function computeDripMeltFactor(remPx, baseWidthPx) {
+  const meltZone = Math.max(14, baseWidthPx * 1.9);
+  return smoothstep(0, meltZone, remPx);
+}
+
 function smoothNoise(t) {
   const i = Math.floor(t);
   const f = t - i;
@@ -219,20 +228,20 @@ export class CandlePhysics {
   }
 
   _spawnDrip(burnRatePerSec = 0) {
-    // Auch äußere Seitenkanten (±0.85..±0.97) bespielen, damit Wachsnasen organisch
-    // über die glatte Kerzen-Silhouette hinausragen!
+    // Schlieren über die gesamte runde Vorderseite & geschwungene Flanken (±0.90),
+    // sodass jede Schliere sauber auf dem gekrümmten Kerzenkörper anliegt.
     let xNorm;
     const edgeRoll = this._pseudoRand();
     if (edgeRoll < 0.34) {
-      xNorm = (this._pseudoRand() < 0.5 ? -1 : 1) * (0.84 + this._pseudoRand() * 0.14);
+      xNorm = (this._pseudoRand() < 0.5 ? -1 : 1) * (0.72 + this._pseudoRand() * 0.18);
     } else {
-      xNorm = (this._pseudoRand() * 2 - 1) * 0.84;
+      xNorm = (this._pseudoRand() * 2 - 1) * 0.72;
     }
 
     if (this.drips.length > 0) {
       const last = this.drips[this.drips.length - 1];
       if (Math.abs(xNorm - last.xNorm) < 0.14) {
-        xNorm = -xNorm * 0.88;
+        xNorm = Math.max(-0.9, Math.min(0.9, -xNorm * 0.88));
       }
     }
 
@@ -277,7 +286,9 @@ export class CandlePhysics {
       }
 
       const tipHeightRatio = d.originHeightRatio - d.lengthNorm;
-      if (tipHeightRatio >= this.heightRatio - 0.006) {
+      // Erst entfernen, wenn die Tropfenspitze vollständig über den aktuellen Wachsrand weggeschmolzen ist
+      // (im Renderer ist meltOut dann bereits exakt 0.000 — kein plötzliches Wegploppen!)
+      if (tipHeightRatio >= this.heightRatio + 0.008) {
         this.drips.splice(i, 1);
       }
     }
@@ -657,14 +668,21 @@ export class CandleScene {
     ctx.restore();
   }
 
-  /** Zeichnet den Wachskörper mit organisch welliger Vorderlippe & starkem Subsurface-Scattering. */
-  _renderCandleBody(ctx, cx, topY, poolCenterY, baseY, candleW, currentH, rimRy, lightPower) {
+  /** Exakte 3D-Randhöhe der vorderen Kerzen-Oberkante an Position x. */
+  _getFrontRimY(x, cx, topY, halfW, rimRy) {
+    const xn = Math.max(-1, Math.min(1, (x - cx) / Math.max(1e-4, halfW)));
+    const theta = Math.acos(xn); // 0..π (Vorderseite)
+    const modAmp = rimRy * 0.52;
+    return topY + Math.sin(theta) * rimRy - this.physics.getRimMod(theta) * modAmp;
+  }
+
+  /** Gemeinsamer Pfad des Kerzenkörpers (für Körper-Füllung & Schlagschatten-Clipping). */
+  _traceCandleBodyOutline(ctx, cx, topY, baseY, candleW, rimRy) {
     const halfW = candleW * 0.5;
     const x0 = cx - halfW;
     const segs = 36;
     const modAmp = rimRy * 0.52;
 
-    ctx.save();
     ctx.beginPath();
     // Vordere organische Wachs-Lippe (theta von 0 bis π -> von rechts nach links vorne herum)
     for (let i = 0; i <= segs; i++) {
@@ -674,12 +692,20 @@ export class CandleScene {
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    // Linke Zylinderkante nach unten (leicht organisch verjüngt oben)
     ctx.lineTo(x0, baseY);
-    // Abgerundeter Boden
     ctx.ellipse(cx, baseY, halfW, rimRy * 0.85, 0, Math.PI, 0, true);
-    // Rechte Zylinderkante nach oben
     ctx.closePath();
+  }
+
+  /** Zeichnet den Wachskörper mit organisch welliger Vorderlippe & starkem Subsurface-Scattering. */
+  _renderCandleBody(ctx, cx, topY, poolCenterY, baseY, candleW, currentH, rimRy, lightPower) {
+    const halfW = candleW * 0.5;
+    const x0 = cx - halfW;
+    const segs = 36;
+    const modAmp = rimRy * 0.52;
+
+    ctx.save();
+    this._traceCandleBodyOutline(ctx, cx, topY, baseY, candleW, rimRy);
     ctx.clip();
 
     // 1. Zylindrischer Bienenwachs-/Elfenbein-Grundkörper
@@ -764,96 +790,161 @@ export class CandleScene {
     ctx.restore();
   }
 
-  /** Rendert die organischen, teils Silhouette-brechenden Wachsnasen. */
+  /**
+   * Rendert perspektivisch an den runden Kerzenrand angepasste Wachsschlieren,
+   * die weich über den Rand quellen und beim Abbrennen ohne Aufploppen wegschmelzen.
+   */
   _renderWaxDrips(ctx, cx, topY, baseY, candleW, maxCandleH, rimRy, lightPower) {
     const halfW = candleW * 0.5;
     const drips = this.physics.drips;
     if (drips.length === 0) return;
-    const modAmp = rimRy * 0.52;
 
     for (let i = 0; i < drips.length; i++) {
       const d = drips[i];
-      const clampedXNorm = Math.max(-0.98, Math.min(0.98, d.xNorm));
-      const theta = Math.acos(Math.max(-1, Math.min(1, clampedXNorm))); // 0..π (Vorderseite)
+      const clampedXNorm = Math.max(-0.9, Math.min(0.9, d.xNorm));
+      const theta = Math.acos(clampedXNorm); // 0..π (Vorderseite)
+      const sinTheta = Math.sin(theta);
       const dx = cx + clampedXNorm * halfW;
-      const ellipseDrop = Math.sin(theta) * rimRy - this.physics.getRimMod(theta) * modAmp;
+
+      const rimAtCenter = this._getFrontRimY(dx, cx, topY, halfW, rimRy);
+      const ellipseDrop = rimAtCenter - topY;
 
       const originY = baseY - d.originHeightRatio * maxCandleH + ellipseDrop;
-      const startY = Math.max(topY + ellipseDrop * 0.8, originY);
+      const startY = Math.max(rimAtCenter, originY);
       const rawTipY = originY + d.lengthNorm * maxCandleH;
-      const fullTipY = Math.min(baseY + rimRy * 0.35, rawTipY);
-      const emerge = smoothstep(0, 0.34, d.age ?? 1);
-      if (emerge <= 0.01) continue;
-      const tipY = startY + (fullTipY - startY) * emerge;
-      if (tipY - startY < 0.8) continue;
+      const fullTipY = Math.min(baseY + rimRy * 0.32, rawTipY);
+      const remPx = fullTipY - startY;
+      if (remPx <= 0.4) continue;
 
-      const w = candleW * d.widthNorm * (0.76 + Math.sin(theta) * 0.28) * (0.35 + 0.65 * emerge);
-      const headR = w * 0.66;
-      const meanderPx = d.meander * candleW * emerge;
+      const emerge = smoothstep(0, 0.34, d.age ?? 1);
+      // Perspektivische Zylinder-Verkürzung an den runden Flanken
+      const cylForeshorten = 0.42 + 0.58 * sinTheta;
+      const baseW = candleW * d.widthNorm * cylForeshorten;
+      const meltOut = computeDripMeltFactor(remPx, baseW);
+      if (emerge <= 0.01 || meltOut <= 0.01) continue;
+
+      const tipY = startY + remPx * emerge;
+      const span = tipY - startY;
+      if (span < 0.8) continue;
+
+      const sizeScale = (0.35 + 0.65 * emerge) * (0.28 + 0.72 * meltOut);
+      const w = baseW * sizeScale;
+      // Tropfenkopf schrumpft sauber mit der verbleibenden Restlänge — nie ein plötzlich stehenbleibender Knubbel!
+      const headR = Math.min(w * 0.64, Math.max(0.45, span * 0.44));
+      const meanderPx = d.meander * candleW * emerge * sinTheta;
+
+      // Linke & rechte Ansatzpunkte liegen strikt auf der gekrümmten 3D-Oberkante der Kerze
+      const topHalfW = w * 0.62;
+      const leftX = Math.max(cx - halfW + 0.4, dx - topHalfW);
+      const rightX = Math.min(cx + halfW - 0.4, dx + topHalfW);
+      const rimAtLeft = this._getFrontRimY(leftX, cx, topY, halfW, rimRy);
+      const rimAtRight = this._getFrontRimY(rightX, cx, topY, halfW, rimRy);
+      const leftStartY = Math.min(tipY - 0.25, startY + (rimAtLeft - rimAtCenter));
+      const rightStartY = Math.min(tipY - 0.25, startY + (rimAtRight - rimAtCenter));
+
+      const rawTipX = dx + meanderPx * 0.6;
+      const tipX = Math.max(cx - halfW + headR * 0.45, Math.min(cx + halfW - headR * 0.45, rawTipX));
 
       const sideLight = 0.48 + (1 - Math.abs(clampedXNorm + 0.14)) * 0.52;
       const ambient = 0.38 + lightPower * 0.62;
       const lit = sideLight * ambient;
-
-      // Nähe zur Oberkante -> Wachsnase wird vom Subsurface-Scattering mit durchleuchtet!
       const sssProximity = Math.max(0, 1 - (startY - topY) / (candleW * 0.95)) * lightPower;
+      const visAlpha = emerge * Math.min(1, meltOut * 1.85);
 
       ctx.save();
-      ctx.globalAlpha = emerge;
-      // 1. Weicher plastischer Schatten auf dem Kerzenkörper
-      ctx.fillStyle = 'rgba(20, 9, 3, 0.38)';
-      this._traceOrganicDripPath(ctx, dx + (clampedXNorm >= 0 ? 1.6 : -1.3), startY + 1.5, tipY + 2.4, w * 1.06, headR * 1.06, meanderPx);
-      ctx.fill();
+      ctx.globalAlpha = visAlpha;
 
-      // 2. Wachskörper der Nase (warm bernsteinig oben/flüssig, cremig-elfenbein unten/erstarrt)
+      // 1. Weicher plastischer Schatten — strikt auf den Kerzenkörper geclippt (nie im Leeren!)
+      ctx.save();
+      this._traceCandleBodyOutline(ctx, cx, topY, baseY, candleW, rimRy);
+      ctx.clip();
+      const shadowShiftX = clampedXNorm >= 0 ? -1.1 : 1.3;
+      ctx.fillStyle = 'rgba(20, 9, 3, 0.36)';
+      this._traceOrganicDripPath(
+        ctx,
+        leftX + shadowShiftX,
+        leftStartY + 1.2,
+        dx + shadowShiftX,
+        startY + 1.4,
+        rightX + shadowShiftX,
+        rightStartY + 1.2,
+        tipX + shadowShiftX,
+        tipY + 2.0,
+        w * 1.05,
+        headR * 1.05,
+        meanderPx
+      );
+      ctx.fill();
+      ctx.restore();
+
+      // 2. Wachskörper der Schliere (warm bernsteinig oben/flüssig, cremig-elfenbein unten/erstarrt)
       const warmth = Math.min(1, d.heat * 0.85 + sssProximity * 0.55);
       const r = Math.min(255, Math.round((236 + warmth * 19) * lit));
       const g = Math.min(255, Math.round((216 - warmth * 26) * lit));
       const b = Math.min(255, Math.round((180 - warmth * 78) * lit));
 
-      const dripGrad = ctx.createLinearGradient(dx - w * 0.6, startY, dx + w * 0.6, tipY);
+      const gradTopY = Math.min(leftStartY, startY, rightStartY);
+      const dripGrad = ctx.createLinearGradient(leftX, gradTopY, rightX, tipY);
       dripGrad.addColorStop(0, `rgba(${Math.min(255, r + 20)}, ${Math.min(255, g + 14)}, ${Math.min(255, b + 8)}, 0.92)`);
       dripGrad.addColorStop(0.62, `rgba(${r}, ${g}, ${b}, 0.97)`);
       dripGrad.addColorStop(1, `rgba(${Math.max(36, r - 38)}, ${Math.max(26, g - 38)}, ${Math.max(18, b - 34)}, 0.99)`);
 
-      this._traceOrganicDripPath(ctx, dx, startY, tipY, w, headR, meanderPx);
+      this._traceOrganicDripPath(
+        ctx,
+        leftX,
+        leftStartY,
+        dx,
+        startY,
+        rightX,
+        rightStartY,
+        tipX,
+        tipY,
+        w,
+        headR,
+        meanderPx
+      );
       ctx.fillStyle = dripGrad;
       ctx.fill();
 
-      // 3. Scharfer feuchter Glanzpunkt am runden Tropfen-Kopf
-      ctx.fillStyle = `rgba(255, 248, 228, ${(0.28 + d.heat * 0.36) * (0.45 + lightPower * 0.55)})`;
-      ctx.beginPath();
-      ctx.ellipse(dx + meanderPx * 0.6 - headR * 0.24, tipY - headR * 0.34, headR * 0.26, headR * 0.44, -0.22, 0, Math.PI * 2);
-      ctx.fill();
+      // 3. Scharfer feuchter Glanzpunkt am runden Tropfen-Kopf (skaliert weich mit meltOut)
+      if (headR > 1.1) {
+        ctx.fillStyle = `rgba(255, 248, 228, ${((0.28 + d.heat * 0.36) * (0.45 + lightPower * 0.55) * meltOut).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(tipX - headR * 0.24, tipY - headR * 0.52, headR * 0.26, headR * 0.42, -0.22, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.restore();
     }
   }
 
-  _traceOrganicDripPath(ctx, x, startY, tipY, width, headR, meanderPx) {
-    const neckW = width * 0.4;
-    const midY = startY + (tipY - startY) * 0.52;
-    const tipX = x + meanderPx * 0.6;
+  _traceOrganicDripPath(ctx, leftX, leftStartY, centerX, startY, rightX, rightStartY, tipX, tipY, width, headR, meanderPx) {
+    const neckW = Math.min(width * 0.38, Math.max(0.4, (rightX - leftX) * 0.44));
+    const headCenterY = Math.max(startY + headR * 0.15, tipY - headR * 0.72);
+    const leftMidY = leftStartY + (headCenterY - leftStartY) * 0.55;
+    const rightMidY = rightStartY + (headCenterY - rightStartY) * 0.55;
 
     ctx.beginPath();
-    ctx.moveTo(x - width * 0.65, startY);
+    ctx.moveTo(leftX, leftStartY);
     ctx.bezierCurveTo(
-      x - neckW * 1.1,
-      startY + (midY - startY) * 0.55,
-      tipX - neckW + meanderPx * 0.35,
-      midY,
+      leftX + (tipX - leftX) * 0.22,
+      leftStartY + (leftMidY - leftStartY) * 0.6,
+      tipX - neckW + meanderPx * 0.25,
+      leftMidY,
       tipX - headR,
-      tipY - headR * 0.82
+      headCenterY
     );
-    ctx.arc(tipX, tipY - headR * 0.7, headR, Math.PI * 0.94, Math.PI * 0.06, true);
+    ctx.arc(tipX, headCenterY, headR, Math.PI * 0.96, Math.PI * 0.04, true);
     ctx.bezierCurveTo(
-      tipX + neckW + meanderPx * 0.35,
-      midY,
-      x + neckW * 1.1,
-      startY + (midY - startY) * 0.55,
-      x + width * 0.65,
-      startY
+      tipX + neckW + meanderPx * 0.25,
+      rightMidY,
+      rightX + (tipX - rightX) * 0.22,
+      rightStartY + (rightMidY - rightStartY) * 0.6,
+      rightX,
+      rightStartY
     );
+    // Oberer Abschluss folgt exakt der gekrümmten runden Kerzenkante!
+    ctx.quadraticCurveTo(centerX, startY, leftX, leftStartY);
     ctx.closePath();
   }
 
